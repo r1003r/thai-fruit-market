@@ -35,38 +35,219 @@ SEED = [
 def today_th(): return datetime.now(ZoneInfo('Asia/Bangkok')).date()
 
 def identify(name):
+    if any(term in name for term in ('แช่แข็ง', 'อบแห้ง', 'น้ำผลไม้', 'กวน', 'กระป๋อง')): return None
     if 'มะม่วง' in name: return '망고'
     if 'ลำไย' in name: return '람야이(용안)'
     if re.search(r'สตร[ออว์]*[อ]?เบ[ออร์รี่ี]+',name) or any(s in name for s in ('สตรอเบ','สตรอว์เบ','สตรอว์เบอร์','สตรอเบอร์','สตอเบ')): return '딸기'
     if 'ส้ม' in name and not any(x in name for x in ('ส้มโอ','ส้มตำ','ส้มสายชู')): return '오렌지·감귤'
     return None
 
-def parse_market(html, fruit, url):
+def parse_market(html, fruit, url, source):
     soup=BeautifulSoup(html,'html.parser')
-    text=soup.get_text(' ',strip=True)
-    match=re.search(r'ข้อมูล\s*ณ\s*วันที่\s*(\d{4}-\d{2}-\d{2})',text)
-    if not match: raise ValueError('원자료 기준 날짜를 확인할 수 없음')
-    d=match.group(1)
-    if date.fromisoformat(d)>today_th(): raise ValueError('미래 날짜 자료')
-    result=[]
-    for tr in soup.select('table tr'):
-        cells=[c.get_text(' ',strip=True) for c in tr.select('td')]
-        if len(cells)<2 or identify(cells[0])!=fruit: continue
-        m=re.fullmatch(r'([\d,.]+)(?:\s*[–—-]\s*([\d,.]+))?\s*บาท\s*/\s*(?:กก\.?|กิโลกรัม)',cells[1])
-        if not m: continue
-        low=float(m.group(1).replace(',','')); high=float((m.group(2) or m.group(1)).replace(',',''))
-        if not 0<low<=high: continue
-        result.append(row(d,'치앙라이','란므앙 시장',fruit,cells[0],'미표기','민간 도매 참고가',low,high,'CheckRaka',url))
+    region, market, kind = source
+    result = []
+    for table in soup.select('table'):
+        footer = table.find_next(['p', 'h2', 'h3', 'table'])
+        if not footer or footer.name != 'p':
+            continue
+        match = re.match(r'^ข้อมูล\s*ณ\s*วันที่\s*(\d{4}-\d{2}-\d{2})\b',
+                         footer.get_text(' ', strip=True))
+        if not match or not (dated := source_date(match[1])):
+            continue
+        for tr in table.select('tr'):
+            cells = [cell.get_text(' ', strip=True) for cell in tr.select('td')]
+            if len(cells) < 2 or identify(cells[0]) != fruit:
+                continue
+            amount = re.fullmatch(r'([\d,.]+)(?:\s*[–—-]\s*([\d,.]+))?\s*บาท\s*/\s*(?:กก\.?|กิโลกรัม)', cells[1])
+            if not amount:
+                continue
+            low = positive_price(amount[1])
+            high = positive_price(amount[2] or amount[1])
+            if low and high and low <= high:
+                result.append(row(dated, region, market, fruit, cells[0], '미표기',
+                                  kind, low, high, 'CheckRaka', url))
     return result
 
+
 def fetch_fruit(item):
-    fruit,slug=item; url=CHECK_BASE+slug+'-today/taladlanmuang/'
+    fruit, slug, market_slug = item
+    url = CHECK_BASE + slug + '-today/' + market_slug + '/'
+    return parse_market(fetch_source(url).text, fruit, url, CHECK_MARKETS[market_slug])
+
+
+MAJOR_FRUITS = {
+    '망고': ('mango', 'มะม่วง'),
+    '람야이(용안)': ('longan', 'ลำไย'),
+    '오렌지·감귤': ('orange', 'ส้ม'),
+    '딸기': ('strawberry', 'สตรอว์เบอร์รี'),
+}
+MOC_API = 'https://dataapi.moc.go.th/'
+MOC_DOC = 'https://data.moc.go.th/OpenData/GISProductPrice'
+BANGKOK = '방콕 참고'
+ONLINE = '온라인 참고'
+CENTRAL = '중부 시장 참고'
+CHECK_MARKETS = {
+    'taladlanmuang': ('치앙라이', '란므앙 시장', '민간 도매 참고가'),
+    'talaadthai': (CENTRAL, 'Talad Thai', '민간 도매 참고가'),
+    'simummuang': (CENTRAL, 'Si Mum Mueang', '민간 도매 참고가'),
+    'makro': (ONLINE, 'Makro PRO', '소매 회원 참고가'),
+}
+
+THAI_MONTHS = ('ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+               'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.')
+THAI_DATE = r'(\d{1,2})\s*(' + '|'.join(map(re.escape, THAI_MONTHS)) + r')\s*(\d{4}|\d{2})'
+
+
+def source_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        return None
     try:
-        res=requests.get(url,timeout=(4,8),headers={'User-Agent':'NorthernThaiFruitPriceViewer/1.0'}); res.raise_for_status()
-        data=parse_market(res.text,fruit,url)
-        return data, f'{fruit}: '+(f'{len(data)}건 조회' if data else '해당 품목 가격 없음 또는 표 형식 변경')
-    except (requests.RequestException,ValueError) as e:
-        return [], f'{fruit}: 조회 불가 ({type(e).__name__})'
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed <= today_th():
+        return parsed.isoformat()
+    return None
+
+
+def thai_source_date(match):
+    day, month, year = match.groups()
+    year = int(year)
+    if year < 100:
+        year += 2500
+    try:
+        return source_date(date(year - 543, THAI_MONTHS.index(month) + 1, int(day)).isoformat())
+    except ValueError:
+        return None
+
+
+def positive_price(value):
+    try:
+        amount = float(str(value).replace(',', ''))
+    except ValueError:
+        return None
+    return amount if 0 < amount < float('inf') else None
+
+
+def is_per_kg(unit):
+    return bool(re.fullmatch(r'(?:บาท\s*(?:ต่อ|/)\s*)?(?:กิโลกรัม|กก\.?|kgs?\.?|kilograms?)',
+                             str(unit).strip(), flags=re.I))
+
+
+def parse_province(document, region, url):
+    soup = BeautifulSoup(document, 'html.parser')
+    result = []
+
+    def add(name, amount, dated):
+        fruit = identify(name)
+        if not fruit or not amount or not dated:
+            return
+        name = name.strip()
+        grade = '미표기'
+        grade_match = re.search(r'\s+(?:เกรด\s+([A-Z]+)|(คละ|รอง))$', name)
+        if grade_match:
+            grade = {'คละ': '혼합'}.get(grade_match.group(2), grade_match.group(1) or grade_match.group(2))
+            name = name[:grade_match.start()]
+        result.append(row(dated, region, '주 단위 집계', fruit, name, grade,
+                          '산지 주간 참고가', amount, amount, 'NABC/OAE', url))
+
+    for heading in soup.find_all(['h2', 'h3']):
+        title = heading.get_text(' ', strip=True)
+        if title.startswith('ราคาที่เกษตรกรขายได้'):
+            for element in heading.find_all_next(['p', 'table', 'h2', 'h3']):
+                if element.name in ('h2', 'h3'):
+                    break
+                if element.name != 'table':
+                    continue
+                context = element.find_previous('p')
+                period = re.search(r'^\s*\d{1,2}(?:\s*[ก-๙.]+)?\s*[–—-]\s*' + THAI_DATE,
+                                   context.get_text(' ', strip=True) if context else '')
+                if period:
+                    for tr in element.select('tbody tr') or element.select('tr'):
+                        cells = tr.find_all('td', recursive=False)
+                        if len(cells) >= 2:
+                            name = cells[0].get_text(' ', strip=True)
+                            if re.search(r'บาท\s*ต่อ\s*กิโลกรัม$', name):
+                                add(re.sub(r'\s*บาท\s*ต่อ\s*กิโลกรัม$', '', name),
+                                    positive_price(cells[1].get_text(' ', strip=True)),
+                                    thai_source_date(period))
+                break
+        if title.startswith('นอกฤดู'):
+            for element in heading.find_all_next(['li', 'h2', 'h3']):
+                if element.name in ('h2', 'h3'):
+                    break
+                item = element.get_text(' ', strip=True)
+                match = re.fullmatch(r'(.+?)\s*(\d[\d,]*\.\d{2})\s*บาท\s*ต่อ\s*กิโลกรัม\s*·\s*(.+)', item)
+                if match and (dated := re.fullmatch(THAI_DATE, match[3])):
+                    add(match[1], positive_price(match[2]), thai_source_date(dated))
+    return result
+
+
+def fetch_source(url, params=None):
+    response = requests.get(url, params=params, timeout=(4, 8),
+                            headers={'User-Agent': 'NorthernThaiFruitPriceViewer/1.0'})
+    response.raise_for_status()
+    return response
+
+
+def fetch_province(item):
+    region, url = item
+    return parse_province(fetch_source(url).text, region, url)
+
+
+def fetch_moc(item):
+    fruit, keyword = item
+    catalog = fetch_source(MOC_API + 'gis-products', {'keyword': keyword, 'sell_type': 'retail'}).json()
+    if not isinstance(catalog, list):
+        raise ValueError('Unexpected MOC product list')
+    now = today_th()
+    records = []
+    seen = set()
+    for product in catalog:
+        name = product.get('product_name', '')
+        if not isinstance(name, str) or identify(name) != fruit or not is_per_kg(product.get('unit')):
+            continue
+        if product.get('sell_type') not in (None, 'retail', 'ขายปลีก'):
+            continue
+        code = product.get('product_id')
+        if not code or code in seen or len(seen) >= 8:
+            continue
+        seen.add(code)
+        try:
+            payload = fetch_source(MOC_API + 'gis-product-price', {
+                'product_id': code, 'from_date': (now - timedelta(days=30)).isoformat(),
+                'to_date': now.isoformat(),
+            }).json()
+            if not isinstance(payload, dict) or payload.get('product_id') != code or not is_per_kg(payload.get('unit')):
+                continue
+            for entry in payload.get('price_list') or []:
+                dated = source_date(entry.get('date'))
+                low = positive_price(entry.get('price_min'))
+                high = positive_price(entry.get('price_max'))
+                if dated and low and high and low <= high:
+                    records.append(row(dated, BANGKOK, 'DIT 방콕 조사', fruit, name, '미표기',
+                                       '소매 조사 참고가', low, high, 'MOC/DIT', MOC_DOC))
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            continue
+    return latest(records)
+
+
+def collect_source(task):
+    label, fetch, item = task
+    try:
+        data = fetch(item)
+        return data, (label, len(data))
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+        return [], (label, type(exc).__name__)
+
+
+def accepted_updates(incoming, existing):
+    newest = {record_key(r)[1:]: r['date'] for r in latest(
+        r for r in existing if source_date(r.get('date'))
+    )}
+    return [r for r in latest(r for r in incoming if source_date(r.get('date')))
+            if r['date'] >= newest.get(record_key(r)[1:], '')]
+
 
 def record_key(r):
     return tuple(r[k] for k in ('date','region','market','fruit','variety','grade','kind','source'))
@@ -77,11 +258,19 @@ def merge_records(*batches):
 def store(records, path=DB, seeds=()):
     with sqlite3.connect(path,timeout=10) as conn:
         conn.execute('CREATE TABLE IF NOT EXISTS prices (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
-        for batch, mode in ((seeds,'IGNORE'),(records,'REPLACE')):
-            for r in batch:
-                key=json.dumps(record_key(r),ensure_ascii=False)
-                conn.execute(f'INSERT OR {mode} INTO prices VALUES (?,?)',(key,json.dumps(r,ensure_ascii=False)))
-        return [json.loads(x[0]) for x in conn.execute('SELECT payload FROM prices')]
+        conn.execute('BEGIN IMMEDIATE')
+        for r in seeds:
+            key = json.dumps(record_key(r), ensure_ascii=False)
+            conn.execute('INSERT OR IGNORE INTO prices VALUES (?,?)',
+                         (key, json.dumps(r, ensure_ascii=False)))
+        existing = [json.loads(saved[0]) for saved in conn.execute('SELECT payload FROM prices')]
+        updates = accepted_updates(records, existing)
+        for r in updates:
+            key = json.dumps(record_key(r), ensure_ascii=False)
+            conn.execute('INSERT OR REPLACE INTO prices VALUES (?,?)',
+                         (key, json.dumps(r, ensure_ascii=False)))
+        return merge_records(existing, updates)
+
 
 def filtered(records, regions, fruits, kinds, start, end):
     return sorted([r for r in records if r['region'] in regions and r['fruit'] in fruits and (not kinds or r['kind'] in kinds) and start<=date.fromisoformat(r['date'])<=end],key=lambda r:(r['date'],r['fruit']),reverse=True)
@@ -99,9 +288,9 @@ def home_latest(records, region, fruit):
 def price(r): return f"{r['low']:g}" if r['low']==r['high'] else f"{r['low']:g}–{r['high']:g}"
 
 # V2: image-first mobile interface; no external image services required.
-REGION_TH={'치앙마이':'เชียงใหม่','치앙다오':'เชียงดาว','치앙라이':'เชียงราย'}
-KIND_TH={'산지 매입가':'ราคารับซื้อจากสวน','도매 게시가':'ราคาประกาศขายส่ง','민간 도매 참고가':'ราคาอ้างอิงขายส่ง (เอกชน)','산지 주간 참고가':'ราคาอ้างอิงหน้าสวนรายสัปดาห์'}
-MARKET_TH={'핑콩 수출 매입점':'จุดรับซื้อปิงโค้ง','프라오 수출 매입':'จุดรับซื้อพร้าว','란므앙 시장':'ตลาดล้านเมือง','주 단위 집계':'ข้อมูลรายสัปดาห์'}
+REGION_TH={ONLINE:'ออนไลน์ (อ้างอิง)',CENTRAL:'ตลาดภาคกลาง (อ้างอิง)',BANGKOK:'กรุงเทพฯ (อ้างอิง)','치앙마이':'เชียงใหม่','치앙다오':'เชียงดาว','치앙라이':'เชียงราย'}
+KIND_TH={'소매 회원 참고가':'ราคาอ้างอิงสำหรับสมาชิก','소매 조사 참고가':'ราคาอ้างอิงจากการสำรวจขายปลีก','산지 매입가':'ราคารับซื้อจากสวน','도매 게시가':'ราคาประกาศขายส่ง','민간 도매 참고가':'ราคาอ้างอิงขายส่ง (เอกชน)','산지 주간 참고가':'ราคาอ้างอิงหน้าสวนรายสัปดาห์'}
+MARKET_TH={'DIT 방콕 조사':'สำรวจราคา DIT กรุงเทพฯ','핑콩 수출 매입점':'จุดรับซื้อปิงโค้ง','프라오 수출 매입':'จุดรับซื้อพร้าว','란므앙 시장':'ตลาดล้านเมือง','주 단위 집계':'ข้อมูลรายสัปดาห์'}
 VAR_TH={'남독마이 시통':'น้ำดอกไม้สีทอง','고품질 망고':'มะม่วงคุณภาพสูง','แก้วขมิ้นดิบ (생망고)':'แก้วขมิ้นดิบ','ส้มเขียวหวาน (감귤)':'ส้มเขียวหวาน'}
 GRADE_TH={'미표기':'ไม่ระบุ','혼합':'คละ'}
 FRUITS['딸기']='สตรอว์เบอร์รี'
@@ -234,16 +423,26 @@ def main():
               use_container_width=True, disabled=st.session_state.page_v2=='search')
     @st.cache_data(ttl=900,show_spinner=False)
     def collect():
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results=list(pool.map(fetch_fruit,[('람야이(용안)','longan'),('오렌지·감귤','orange')]))
-        return [r for data,_ in results for r in data],[msg for _,msg in results],datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()
+        tasks = [
+            (f'NABC · {region}', fetch_province, (region, url))
+            for region, url in [('치앙마이', NABC_CM), ('치앙라이', NABC_CR)]
+        ]
+        tasks += [(f'{market} · {fruit}', fetch_fruit, (fruit, slug, market_slug))
+                  for market_slug, (_, market, _) in CHECK_MARKETS.items()
+                  for fruit, (slug, _) in MAJOR_FRUITS.items()]
+        tasks += [(f'MOC/DIT · {fruit}', fetch_moc, (fruit, keyword))
+                  for fruit, (_, keyword) in MAJOR_FRUITS.items()]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(collect_source, tasks))
+        return [r for data, _ in results for r in data], [status for _, status in results], datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()
     live,status,checked_at=collect()
     previous=st.session_state.get('last_records_v3',[])
-    try:records=store(live,seeds=SEED)
+    try:
+        records = store(live, seeds=SEED)
     except (OSError,sqlite3.Error):
-        records=merge_records(SEED,previous,live)
+        baseline = merge_records(SEED, previous)
+        records = merge_records(baseline, accepted_updates(live, baseline))
         st.warning(t('บันทึกประวัติไม่ได้ เก็บข้อมูลเดิมไว้ในหน้านี้','서버 기록 저장 불가 · 현재 접속의 이전 가격 유지'))
-    records=merge_records(SEED,previous,records,live)
     st.session_state.last_records_v3=records
     st.session_state.last_render_v3=time.monotonic()
     # Refresh the entire UI every 15 minutes while a client is connected.
@@ -294,9 +493,9 @@ def main():
         else:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><div><h2>{html.escape(fl(fruit))}</h2><b>📍 {html.escape(rl(region))}</b></div></div>',unsafe_allow_html=True)
             rows=home_latest(records,region,fruit)
-            def show_prices(category, label):
+            def show_prices(category, label, source_rows=rows):
                 st.subheader(label)
-                category_rows = [r for r in rows if category in r['kind']]
+                category_rows = [r for r in source_rows if category in r['kind']]
                 if not category_rows:
                     st.info(t('ยังไม่มีข้อมูลราคา', '가격 미확보'))
                 for r in category_rows:
@@ -329,10 +528,19 @@ def main():
                 with wholesale:
                     show_prices('도매', t('ราคาขายส่ง', '도매가격'))
             show_prices('소매', t('ราคาขายปลีก', '소매가격'))
+            retail_reference = home_latest(records, BANGKOK, fruit) + home_latest(records, ONLINE, fruit)
+            if retail_reference:
+                show_prices('소매', t('ราคาอ้างอิงขายปลีก · กรุงเทพฯ / ออนไลน์',
+                                    '소매 참고가 · 방콕 / 온라인'), retail_reference)
+            wholesale_reference = home_latest(records, CENTRAL, fruit)
+            if wholesale_reference:
+                show_prices('도매', t('ราคาอ้างอิงขายส่ง · ตลาดภาคกลาง',
+                                    '도매 참고가 · 중부 시장'), wholesale_reference)
+
             if not rows:
                 st.info(t('ยังไม่เคยได้รับข้อมูลราคาของพื้นที่นี้','이 지역은 아직 확보된 가격 기록이 없어'))
                 audio([{'label':'🔊 '+t('ฟัง','듣기'),'text':f'{FRUITS[fruit]} {REGION_TH[region]} ยังไม่มีข้อมูลราคาที่ยืนยันได้'}])
-                alternatives=latest([r for r in records if r['region']!=region and r['fruit']==fruit and date.fromisoformat(r['date'])<=today_th()])
+                alternatives=latest([r for r in records if r['region'] in REGIONS and r['region']!=region and r['fruit']==fruit and date.fromisoformat(r['date'])<=today_th()])
                 if alternatives:
                     st.subheader(t('ราคาอ้างอิงจากพื้นที่อื่น (ไม่ใช่ราคาพื้นที่นี้)','다른 지역 참고가격 (선택 지역 가격 아님)'))
                     for alt_region in REGIONS:
@@ -346,7 +554,7 @@ def main():
                                 st.markdown(f'[{t("แหล่งข้อมูล","출처")}]({alt["url"]})')
     else:
         st.subheader(t('ค้นหาราคา','조건별 시세 검색'))
-        regions=st.multiselect(t('พื้นที่','지역'),REGIONS,default=REGIONS,format_func=rl)
+        regions=st.multiselect(t('พื้นที่','지역'), [*REGIONS, BANGKOK, ONLINE, CENTRAL], default=REGIONS, format_func=rl)
         fruits=st.multiselect(t('ผลไม้','품목'),list(FRUITS),default=list(FRUITS),format_func=fl)
         kinds=st.multiselect(t('ประเภทราคา','가격 종류'),sorted({r['kind'] for r in records}),format_func=kl)
         start=st.date_input(t('วันที่เริ่มต้น','시작일'),min(date(2026,1,1),today_th()),max_value=today_th())
@@ -374,10 +582,13 @@ def main():
         else:st.caption(t('จะแสดงกราฟเมื่อมีข้อมูลอย่างน้อย 2 วันในเงื่อนไขเดียวกัน','동일 조건 날짜 2건 이상일 때 그래프 표시'))
     page_actions()
     with st.expander(t('สถานะข้อมูลและเว็บไซต์ต้นทาง','수집 상태 및 원본 조회')):
-        st.caption(t('ตรวจสอบทุก 15 นาทีขณะเปิดแอป เฉพาะราคาลำไยและส้มอ้างอิงตลาดล้านเมือง ข้อมูลอื่นยังเป็นข้อมูลอ้างอิงเดิม','앱을 열어 둔 동안 15분마다 자동 조회. 란므앙 람야이·감귤 민간 참고가만 연동; 나머지는 기존 참고자료.'))
-        for s in status:
-            if ko:st.write(s)
-            else:st.write('ลำไย' if s.startswith('람야이') else 'ส้ม', '—', 'ดึงข้อมูลได้' if re.search(r'\d+건 조회',s) else 'ไม่พบข้อมูลหรือดึงข้อมูลไม่ได้')
+        st.caption(t('ตรวจสอบทุก 15 นาทีขณะเปิดแอป · ราคาหน้าสวน NABC · ราคาขายส่ง CheckRaka · ราคาขายปลีก MOC/DIT กรุงเทพฯ และ Makro PRO',
+                     '앱을 열어 둔 동안 15분마다 조회 · NABC 산지 · CheckRaka 도매 · MOC/DIT 방콕 소매 · Makro PRO 온라인 회원가'))
+        for label, result in status:
+            if isinstance(result, int):
+                st.write(f'{label} · {result} ' + t('รายการ', '건'))
+            else:
+                st.write(f'{label} · ' + t('ดึงข้อมูลไม่ได้', '조회 불가'))
         st.markdown(f'- [ตลาดล้านเมือง]({MARKET})\n- [NABC เชียงใหม่]({NABC_CM})\n- [NABC เชียงราย]({NABC_CR})\n- [ราคาหน้าสวน](https://farmgateprice.nabc.go.th/prices)\n- [API](https://agriapi.nabc.go.th/home/price)')
         st.caption(t('ประวัติอาจหายเมื่อเซิร์ฟเวอร์รีเซ็ต เสียงภาษาไทยขึ้นอยู่กับอุปกรณ์และเบราว์เซอร์','서버 초기화 시 기록이 사라질 수 있음. 태국어 음성은 기기·브라우저 지원에 의존.'))
 
