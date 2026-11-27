@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from bs4 import BeautifulSoup
 
-FRUITS = {'망고':'มะม่วง','람야이(용안)':'ลำไย','오렌지·감귤':'ส้ม','딸기':'สตรอเบอรี่'}
+FRUITS = {'망고':'มะม่วง','오렌지·감귤':'ส้ม','람야이(용안)':'ลำไย','파파야':'มะละกอ'}
 REGIONS = ['치앙마이','치앙다오','치앙라이']
 NABC_CM = 'https://nabc.go.th/province/เชียงใหม่'
 NABC_CR = 'https://nabc.go.th/province/เชียงราย'
@@ -16,6 +16,7 @@ MANGO_NEWS = 'https://radiochiangmai.prd.go.th/th/content/article/detail/id/57/i
 OLD_MARKET = 'https://www.taladlanmuang.com/index.php/'
 CHECK_BASE = 'https://checkraka.app/price/'
 DB = Path(__file__).with_name('fruit_history.sqlite3')
+REFRESH_INTERVAL = timedelta(minutes=30)
 KEYS = ['date','region','market','fruit','variety','grade','kind','low','high','source','url']
 
 def row(d,region,market,fruit,variety,grade,kind,low,high,source,url):
@@ -27,7 +28,7 @@ SEED = [
  row('2026-11-02','치앙라이','란므앙 시장','망고','แก้วขมิ้นดิบ (생망고)','미표기','도매 게시가',30,35,'란므앙 시장 공식',OLD_MARKET),
  row('2026-11-27','치앙라이','란므앙 시장','람야이(용안)','ลำไย','미표기','민간 도매 참고가',32.5,32.5,'CheckRaka',CHECK_BASE+'longan-today/taladlanmuang/'),
  row('2026-10-28','치앙라이','란므앙 시장','오렌지·감귤','ส้มเขียวหวาน (감귤)','미표기','민간 도매 참고가',27.5,27.5,'CheckRaka',CHECK_BASE+'orange-today/taladlanmuang/'),
- row('2026-04-20','치앙마이','주 단위 집계','딸기','สตรอเบอรี่','혼합','산지 주간 참고가',40,40,'NABC/OAE',NABC_CM),
+ row('2026-09-12','치앙라이','란므앙 시장','파파야','มะละกอ','미표기','민간 도매 참고가',22.5,22.5,'CheckRaka',CHECK_BASE+'papaya-today/taladlanmuang/'),
  row('2026-09-07','치앙마이','주 단위 집계','오렌지·감귤','ส้มเขียวหวานสายน้ำผึ้ง','รอง','산지 주간 참고가',60,60,'NABC/OAE',NABC_CM),
  row('2026-08-24','치앙라이','주 단위 집계','람야이(용안)','ลำไยร่วง','A','산지 주간 참고가',14,14,'NABC/OAE',NABC_CR),
 ]
@@ -38,7 +39,7 @@ def identify(name):
     if any(term in name for term in ('แช่แข็ง', 'อบแห้ง', 'น้ำผลไม้', 'กวน', 'กระป๋อง')): return None
     if 'มะม่วง' in name: return '망고'
     if 'ลำไย' in name: return '람야이(용안)'
-    if re.search(r'สตร[ออว์]*[อ]?เบ[ออร์รี่ี]+',name) or any(s in name for s in ('สตรอเบ','สตรอว์เบ','สตรอว์เบอร์','สตรอเบอร์','สตอเบ')): return '딸기'
+    if 'มะละกอ' in name: return '파파야'
     if 'ส้ม' in name and not any(x in name for x in ('ส้มโอ','ส้มตำ','ส้มสายชู')): return '오렌지·감귤'
     return None
 
@@ -79,7 +80,7 @@ MAJOR_FRUITS = {
     '망고': ('mango', 'มะม่วง'),
     '람야이(용안)': ('longan', 'ลำไย'),
     '오렌지·감귤': ('orange', 'ส้ม'),
-    '딸기': ('strawberry', 'สตรอว์เบอร์รี'),
+    '파파야': ('papaya', 'มะละกอ'),
 }
 MOC_API = 'https://dataapi.moc.go.th/'
 MOC_DOC = 'https://data.moc.go.th/OpenData/GISProductPrice'
@@ -293,12 +294,17 @@ KIND_TH={'소매 회원 참고가':'ราคาอ้างอิงสำห�
 MARKET_TH={'DIT 방콕 조사':'สำรวจราคา DIT กรุงเทพฯ','핑콩 수출 매입점':'จุดรับซื้อปิงโค้ง','프라오 수출 매입':'จุดรับซื้อพร้าว','란므앙 시장':'ตลาดล้านเมือง','주 단위 집계':'ข้อมูลรายสัปดาห์'}
 VAR_TH={'남독마이 시통':'น้ำดอกไม้สีทอง','고품질 망고':'มะม่วงคุณภาพสูง','แก้วขมิ้นดิบ (생망고)':'แก้วขมิ้นดิบ','ส้มเขียวหวาน (감귤)':'ส้มเขียวหวาน'}
 GRADE_TH={'미표기':'ไม่ระบุ','혼합':'คละ'}
-FRUITS['딸기']='สตรอว์เบอร์รี'
 ICONS={
 '망고': '<path d="M86 21Q96 5 116 13Q110 31 91 30" fill="#438c43"/><path d="M79 23Q112 11 123 44Q137 84 94 113Q59 130 28 100Q10 82 26 55Q42 28 79 23Z" fill="#ffc54d" stroke="#b77b24" stroke-width="3"/><path d="M28 66Q38 35 80 29Q100 25 112 36Q82 33 54 72Q39 97 36 104Q22 94 28 66" fill="#ff9b38"/><path d="M56 42Q42 50 38 66" fill="none" stroke="#fff0a0" stroke-width="6" stroke-linecap="round"/>',
 '람야이(용안)': '<path d="M77 32L55 8M76 31L113 10M76 31L37 48M76 31L91 90" stroke="#705537" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M66 20Q35 1 19 18Q40 40 66 20M84 19Q110 0 133 17Q110 39 84 19" fill="#4a9347"/>'+''.join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#c99553" stroke="#93612d" stroke-width="2"/><circle cx="{x-5}" cy="{y-7}" r="3" fill="#e8c185"/>' for x,y,r in [(43,48,22),(82,45,24),(112,67,22),(57,83,25),(91,100,22)])+'<circle cx="29" cy="100" r="24" fill="#bc8a49" stroke="#93612d" stroke-width="2"/><circle cx="29" cy="100" r="19" fill="#fff1cc"/><circle cx="29" cy="100" r="10" fill="#38271c"/><circle cx="26" cy="96" r="3" fill="#fff"/>',
 '오렌지·감귤':'<path d="M77 31Q83 10 114 13Q110 36 77 31" fill="#3c934b"/><path d="M75 32L70 15" stroke="#75532b" stroke-width="5"/><circle cx="65" cy="73" r="49" fill="#f59423" stroke="#cf681b" stroke-width="3"/><path d="M34 53Q42 37 57 35" fill="none" stroke="#ffd17b" stroke-width="7" stroke-linecap="round"/><circle cx="107" cy="96" r="30" fill="#ffad36" stroke="#df781f" stroke-width="3"/><circle cx="107" cy="96" r="24" fill="#ffda85"/>'+''.join(f'<path d="M107 96L{x} {y}" stroke="#fff0bf" stroke-width="3"/>' for x,y in [(107,73),(127,85),(127,107),(107,119),(87,107),(87,85)]),
-'딸기':'<path d="M76 30Q109 8 126 44Q140 77 83 123Q77 128 69 122Q12 81 20 49Q29 13 64 28Z" fill="#e6454d" stroke="#ab293a" stroke-width="3"/><path d="M75 33L43 12L62 37L25 30L54 49L75 39L94 52L88 34L119 28L91 26L103 9Z" fill="#38884d"/>'+''.join(f'<ellipse cx="{x}" cy="{y}" rx="2.8" ry="4.2" fill="#ffe8a1" transform="rotate(-15 {x} {y})"/>' for x,y in [(40,56),(57,66),(78,56),(99,60),(114,47),(36,77),(55,86),(79,80),(100,84),(68,103),(83,109)])}
+'파파야': (
+    '<ellipse cx="75" cy="66" rx="40" ry="59" transform="rotate(24 75 66)" fill="#83a84a" stroke="#456e31" stroke-width="3"/>'
+    '<ellipse cx="75" cy="66" rx="35" ry="54" transform="rotate(24 75 66)" fill="#ff9b42"/>'
+    '<ellipse cx="75" cy="66" rx="16" ry="36" transform="rotate(24 75 66)" fill="#ffc879"/>'
+    + ''.join(f'<circle cx="{x}" cy="{y}" r="4" fill="#443123"/>'
+              for x,y in [(83,40),(87,49),(77,49),(80,58),(71,57),(74,66),(82,67),(71,76),(66,69),(62,80),(66,87),(57,92)])
+)}
 
 def fruit_svg(fruit):
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 132">'+ICONS[fruit]+'</svg>'
@@ -408,20 +414,21 @@ def main():
     language=st.radio('Language / ภาษา / 언어',['ไทย','한국어'],horizontal=True,label_visibility='collapsed',key='language')
     ko=language=='한국어'
     def t(k,h):return h if ko else k
-    def fl(f):return f if ko else FRUITS[f]
+    def fl(f):return {'오렌지·감귤':'감귤'}.get(f,f) if ko else FRUITS[f]
     def rl(r):return r if ko else REGION_TH[r]
     def kl(k):return k if ko else KIND_TH.get(k,k)
     def audio(items,height=84):components.html(speech_html(items,ko),height=height,scrolling=False)
     st.title(t('ราคาผลไม้ภาคเหนือ','태국 북부 과일 시세'))
     st.caption(t('ราคาล่าสุดที่มีข้อมูล · บาท/กก.','확보된 최신 시세 · 바트/kg'))
     if 'page_v2' not in st.session_state:st.session_state.page_v2='home'
-    if 'fruit_v2' not in st.session_state:st.session_state.fruit_v2=None
+    if st.session_state.get('fruit_v2') not in FRUITS:
+        st.session_state.update(fruit_v2=None,region_v2=None)
     if 'region_v2' not in st.session_state:st.session_state.region_v2=None
     def home_reset():st.session_state.update(page_v2='home',fruit_v2=None,region_v2=None)
     def search_page():st.session_state.page_v2='search'
     st.button(t('🔎 ค้นหาราคา','🔎 시세 검색'), on_click=search_page,
               use_container_width=True, disabled=st.session_state.page_v2=='search')
-    @st.cache_data(ttl=900,show_spinner=False)
+    @st.cache_data(ttl=REFRESH_INTERVAL,show_spinner=False)
     def collect():
         tasks = [
             (f'NABC · {region}', fetch_province, (region, url))
@@ -445,10 +452,10 @@ def main():
         st.warning(t('บันทึกประวัติไม่ได้ เก็บข้อมูลเดิมไว้ในหน้านี้','서버 기록 저장 불가 · 현재 접속의 이전 가격 유지'))
     st.session_state.last_records_v3=records
     st.session_state.last_render_v3=time.monotonic()
-    # Refresh the entire UI every 15 minutes while a client is connected.
-    @st.fragment(run_every='15m')
+    # Run the scheduled source check while a client is connected.
+    @st.fragment(run_every=REFRESH_INTERVAL)
     def heartbeat():
-        if time.monotonic()-st.session_state.last_render_v3>=895:
+        if time.monotonic()-st.session_state.last_render_v3>=REFRESH_INTERVAL.total_seconds():
             st.rerun(scope='app')
     heartbeat()
     st.caption(t('เวลาตรวจสอบล่าสุด (ไทย)','마지막 자동 조회 시각 (태국)')+' · '+datetime.fromisoformat(checked_at).strftime('%Y-%m-%d %H:%M'))
@@ -582,8 +589,8 @@ def main():
         else:st.caption(t('จะแสดงกราฟเมื่อมีข้อมูลอย่างน้อย 2 วันในเงื่อนไขเดียวกัน','동일 조건 날짜 2건 이상일 때 그래프 표시'))
     page_actions()
     with st.expander(t('สถานะข้อมูลและเว็บไซต์ต้นทาง','수집 상태 및 원본 조회')):
-        st.caption(t('ตรวจสอบทุก 15 นาทีขณะเปิดแอป · ราคาหน้าสวน NABC · ราคาขายส่ง CheckRaka · ราคาขายปลีก MOC/DIT กรุงเทพฯ และ Makro PRO',
-                     '앱을 열어 둔 동안 15분마다 조회 · NABC 산지 · CheckRaka 도매 · MOC/DIT 방콕 소매 · Makro PRO 온라인 회원가'))
+        st.caption(t('ตรวจสอบทุก 30 นาทีขณะเปิดแอป · ราคาหน้าสวน NABC · ราคาขายส่ง CheckRaka · ราคาขายปลีก MOC/DIT กรุงเทพฯ และ Makro PRO',
+                     '앱을 열어 둔 동안 30분마다 조회 · NABC 산지 · CheckRaka 도매 · MOC/DIT 방콕 소매 · Makro PRO 온라인 회원가'))
         for label, result in status:
             if isinstance(result, int):
                 st.write(f'{label} · {result} ' + t('รายการ', '건'))
