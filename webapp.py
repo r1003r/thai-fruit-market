@@ -175,6 +175,22 @@ def main():
     .st-key-price_comparison .unit {
         white-space:nowrap;
     }
+    .block-container {
+        padding-bottom:calc(7rem + env(safe-area-inset-bottom, 0px));
+    }
+    .st-key-page_actions {
+        position:fixed !important;
+        z-index:990;
+        bottom:0;
+        left:50%;
+        transform:translateX(-50%);
+        box-sizing:border-box;
+        width:min(100%, 720px) !important;
+        padding:.55rem 1rem calc(.55rem + env(safe-area-inset-bottom, 0px));
+        background:var(--st-background-color, Canvas);
+        box-shadow:0 -3px 14px rgba(0,0,0,.14);
+        border-radius:16px 16px 0 0;
+    }
     .st-key-page_actions button {
         min-height:64px !important;
         padding:.25rem;
