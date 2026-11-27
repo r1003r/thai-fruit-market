@@ -165,20 +165,34 @@ def main():
         line-height:1.2;
         font-variant-numeric:tabular-nums;
     }
+    .st-key-price_comparison .price-date {
+        font-size:clamp(20px,5vw,36px);
+    }
+    .st-key-price_comparison .pricebig {
+        font-size:clamp(25px,6.5vw,52px);
+        overflow-wrap:anywhere;
+    }
+    .st-key-price_comparison .unit {
+        white-space:nowrap;
+    }
+    .st-key-page_actions button {
+        min-height:64px !important;
+        padding:.25rem;
+    }
+    .st-key-page_actions button p {
+        font-size:2rem !important;
+        line-height:1.2;
+    }
     @media (max-width:480px) {
-        div[data-testid="stHorizontalBlock"]:has(.st-key-price_refresh) {
-            flex-wrap:nowrap;
-            gap:.35rem;
+        .st-key-price_comparison div[data-testid="stHorizontalBlock"],
+        .st-key-page_actions div[data-testid="stHorizontalBlock"] {
+            flex-wrap:nowrap !important;
+            gap:.4rem;
         }
-        div[data-testid="stHorizontalBlock"]:has(.st-key-price_refresh) > div {
-            min-width:0;
-            flex:1;
-        }
-        .st-key-price_refresh button, .st-key-price_back button, .st-key-price_home button {
-            padding-inline:.2rem;
-        }
-        .st-key-price_refresh button p, .st-key-price_back button p, .st-key-price_home button p {
-            font-size:.9rem !important;
+        .st-key-price_comparison div[data-testid="stHorizontalBlock"] > div,
+        .st-key-page_actions div[data-testid="stHorizontalBlock"] > div {
+            min-width:0 !important;
+            flex:1 !important;
         }
     }
     </style>''', unsafe_allow_html=True)
@@ -200,9 +214,8 @@ def main():
     if 'region_v2' not in st.session_state:st.session_state.region_v2=None
     def home_reset():st.session_state.update(page_v2='home',fruit_v2=None,region_v2=None)
     def search_page():st.session_state.page_v2='search'
-    nav=st.columns(2)
-    nav[0].button(t('🏠 หน้าหลัก','🏠 홈'),on_click=home_reset,use_container_width=True,type='primary' if st.session_state.page_v2=='home' else 'secondary')
-    nav[1].button(t('🔎 ค้นหาราคา','🔎 시세 검색'),on_click=search_page,use_container_width=True,type='primary' if st.session_state.page_v2=='search' else 'secondary')
+    st.button(t('🔎 ค้นหาราคา','🔎 시세 검색'), on_click=search_page,
+              use_container_width=True, disabled=st.session_state.page_v2=='search')
     @st.cache_data(ttl=900,show_spinner=False)
     def collect():
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -224,8 +237,25 @@ def main():
             st.rerun(scope='app')
     heartbeat()
     st.caption(t('เวลาตรวจสอบล่าสุด (ไทย)','마지막 자동 조회 시각 (태국)')+' · '+datetime.fromisoformat(checked_at).strftime('%Y-%m-%d %H:%M'))
-    if st.button(t('↻ อัปเดตราคา','↻ 최신 시세 조회'),key='refresh_top_v3',use_container_width=True):
-        collect.clear();st.rerun()
+    def go_back():
+        if st.session_state.page_v2 == 'search':
+            st.session_state.page_v2 = 'home'
+        elif st.session_state.region_v2 is not None:
+            st.session_state.region_v2 = None
+        else:
+            home_reset()
+
+    def page_actions():
+        at_home = st.session_state.page_v2 == 'home' and st.session_state.fruit_v2 is None
+        with st.container(key='page_actions'):
+            refresh, back, home = st.columns(3)
+            refresh.button('↻', help=t('อัปเดตราคา', '새로고침'), key='page_refresh',
+                           on_click=collect.clear, use_container_width=True)
+            back.button('←', help=t('ย้อนกลับ', '뒤로가기'), key='page_back',
+                        on_click=go_back, disabled=at_home, use_container_width=True)
+            home.button('🏠', help=t('หน้าหลัก', '홈'), key='page_home',
+                        on_click=home_reset, use_container_width=True)
+
     if st.session_state.page_v2=='home':
         fruit=st.session_state.fruit_v2;region=st.session_state.region_v2
         if fruit is None:
@@ -245,15 +275,10 @@ def main():
                     st.button(f'{i+1} · {rl(r)}',key=f'pickregion{i}',use_container_width=True,on_click=lambda r=r:st.session_state.update(region_v2=r))
                     available=home_latest(records,r,fruit)
                     if available:st.caption(t('ราคาล่าสุดที่มีข้อมูล','확보된 최신 자료')+' · '+available[0]['date'])
-            st.button(t('← ย้อนกลับ','← 과일 다시 선택'),on_click=home_reset,use_container_width=True)
         else:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><div><h2>{html.escape(fl(fruit))}</h2><b>📍 {html.escape(rl(region))}</b></div></div>',unsafe_allow_html=True)
             rows=home_latest(records,region,fruit)
-            for category, label in (
-                ('산지', t('ราคาหน้าสวน', '산지가격')),
-                ('도매', t('ราคาขายส่ง', '도매가격')),
-                ('소매', t('ราคาขายปลีก', '소매가격')),
-            ):
+            def show_prices(category, label):
                 st.subheader(label)
                 category_rows = [r for r in rows if category in r['kind']]
                 if not category_rows:
@@ -280,6 +305,14 @@ def main():
                             st.write((r['variety'] if ko else VAR_TH.get(r['variety'],r['variety']))+' · '+t('เกรด','등급')+' '+(r['grade'] if ko else GRADE_TH.get(r['grade'],r['grade'])))
                             st.markdown(f'[{t("แหล่งข้อมูล","출처")}: {r["source"]}]({r["url"]})')
                             if r in SEED and r not in live:st.caption(t('ข้อมูลอ้างอิงเดิม ยังไม่ได้ตรวจสอบซ้ำในครั้งนี้','V1에서 가져온 참고자료 · 이번에 원문 재검증하지 않음'))
+
+            with st.container(border=True, key='price_comparison'):
+                farmgate, wholesale = st.columns(2, gap='small')
+                with farmgate:
+                    show_prices('산지', t('ราคาหน้าสวน', '산지가격'))
+                with wholesale:
+                    show_prices('도매', t('ราคาขายส่ง', '도매가격'))
+            show_prices('소매', t('ราคาขายปลีก', '소매가격'))
             if not rows:
                 st.info(t('ยังไม่เคยได้รับข้อมูลราคาของพื้นที่นี้','이 지역은 아직 확보된 가격 기록이 없어'))
                 audio([{'label':'🔊 '+t('ฟัง','듣기'),'text':f'{FRUITS[fruit]} {REGION_TH[region]} ยังไม่มีข้อมูลราคาที่ยืนยันได้'}])
@@ -295,25 +328,6 @@ def main():
                                 if alt in SEED and alt not in live:st.caption(t('ข้อมูลอ้างอิงเดิม','기존 참고자료'))
                                 audio([{'label':'🔊 '+t('ฟังราคา','가격 듣기'),'text':thai_speech(alt,records)}])
                                 st.markdown(f'[{t("แหล่งข้อมูล","출처")}]({alt["url"]})')
-            refresh, back, home = st.columns(3)
-            refresh.button(
-                t('↻ รีเฟรช', '↻ 새로고침'),
-                key='price_refresh',
-                on_click=collect.clear,
-                use_container_width=True,
-            )
-            back.button(
-                t('← ย้อนกลับ', '← 뒤로가기'),
-                key='price_back',
-                on_click=lambda: st.session_state.update(region_v2=None),
-                use_container_width=True,
-            )
-            home.button(
-                t('🏠 หน้าหลัก', '🏠 홈'),
-                key='price_home',
-                on_click=home_reset,
-                use_container_width=True,
-            )
     else:
         st.subheader(t('ค้นหาราคา','조건별 시세 검색'))
         regions=st.multiselect(t('พื้นที่','지역'),REGIONS,default=REGIONS,format_func=rl)
@@ -322,7 +336,10 @@ def main():
         start=st.date_input(t('วันที่เริ่มต้น','시작일'),min(date(2026,1,1),today_th()),max_value=today_th())
         end=st.date_input(t('วันที่สิ้นสุด','종료일'),today_th(),max_value=today_th())
         keyword=st.text_input(t('ตลาด / พันธุ์ / เกรด','시장·품종·등급 검색'))
-        if start>end:st.error(t('วันที่สิ้นสุดต้องไม่ก่อนวันเริ่มต้น','종료일은 시작일 이후로 설정해 줘'));return
+        if start > end:
+            st.error(t('วันที่สิ้นสุดต้องไม่ก่อนวันเริ่มต้น','종료일은 시작일 이후로 설정해 줘'))
+            page_actions()
+            return
         rows=filtered(records,regions,fruits,kinds,start,end)
         if keyword.strip():rows=[r for r in rows if keyword.strip().casefold() in ' '.join(str(r[k]) for k in ('market','variety','grade','source')) .casefold() or keyword.strip().casefold() in ' '.join([MARKET_TH.get(r['market'],''),VAR_TH.get(r['variety'],''),GRADE_TH.get(r['grade'],'')]).casefold()]
         st.write(t('ผลการค้นหา','검색 결과')+f' {len(rows)}')
@@ -339,12 +356,12 @@ def main():
             key=st.selectbox(t('แนวโน้มราคาเงื่อนไขเดียวกัน','동일 조건 가격 추이'),list(eligible),format_func=lambda k:' / '.join(k if ko else (rl(k[0]),MARKET_TH.get(k[1],k[1]),fl(k[2]),VAR_TH.get(k[3],k[3]),GRADE_TH.get(k[4],k[4]),kl(k[5]),k[6])))
             df=pd.DataFrame(eligible[key]).sort_values('date').set_index('date')[['low','high']].rename(columns={'low':t('ต่ำสุด','최저·게시가'),'high':t('สูงสุด','최고·게시가')});st.line_chart(df)
         else:st.caption(t('จะแสดงกราฟเมื่อมีข้อมูลอย่างน้อย 2 วันในเงื่อนไขเดียวกัน','동일 조건 날짜 2건 이상일 때 그래프 표시'))
+    page_actions()
     with st.expander(t('สถานะข้อมูลและเว็บไซต์ต้นทาง','수집 상태 및 원본 조회')):
         st.caption(t('ตรวจสอบทุก 15 นาทีขณะเปิดแอป เฉพาะราคาลำไยและส้มอ้างอิงตลาดล้านเมือง ข้อมูลอื่นยังเป็นข้อมูลอ้างอิงเดิม','앱을 열어 둔 동안 15분마다 자동 조회. 란므앙 람야이·감귤 민간 참고가만 연동; 나머지는 기존 참고자료.'))
         for s in status:
             if ko:st.write(s)
             else:st.write('ลำไย' if s.startswith('람야이') else 'ส้ม', '—', 'ดึงข้อมูลได้' if re.search(r'\d+건 조회',s) else 'ไม่พบข้อมูลหรือดึงข้อมูลไม่ได้')
-        if st.button(t('↻ อัปเดตข้อมูล','↻ 자료 새로고침'),key='refreshall'):collect.clear();st.rerun()
         st.markdown(f'- [ตลาดล้านเมือง]({MARKET})\n- [NABC เชียงใหม่]({NABC_CM})\n- [NABC เชียงราย]({NABC_CR})\n- [ราคาหน้าสวน](https://farmgateprice.nabc.go.th/prices)\n- [API](https://agriapi.nabc.go.th/home/price)')
         st.caption(t('ประวัติอาจหายเมื่อเซิร์ฟเวอร์รีเซ็ต เสียงภาษาไทยขึ้นอยู่กับอุปกรณ์และเบราว์เซอร์','서버 초기화 시 기록이 사라질 수 있음. 태국어 음성은 기기·브라우저 지원에 의존.'))
 
