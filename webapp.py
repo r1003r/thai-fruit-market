@@ -157,6 +157,31 @@ def main():
     import pandas as pd
     st.set_page_config(page_title='ราคาผลไม้ภาคเหนือ | Thai Fruit',page_icon='🥭',layout='centered')
     st.markdown('''<style>.block-container{max-width:720px;padding:1.3rem 1rem 2rem} [data-testid="stMetricValue"]{font-size:2.3rem!important} div[data-testid="stButton"] button{min-height:52px;border-radius:14px;font-weight:700} div[data-testid="stButton"] button p{font-size:1.03rem} .pricebig{font-size:clamp(38px,9vw,64px);font-weight:800;line-height:1.15;letter-spacing:-1px;color:inherit}.unit{font-size:18px;font-weight:500;letter-spacing:0}.subtle{font-size:14px;opacity:.8}.fruithead{display:flex;align-items:center;gap:10px}.fruithead img{width:80px;height:70px;object-fit:contain} @media(max-width:480px){.block-container{padding-left:.7rem;padding-right:.7rem}div[data-testid="stHorizontalBlock"]:has(.st-key-fruit0),div[data-testid="stHorizontalBlock"]:has(.st-key-fruit2){flex-wrap:nowrap!important}div[data-testid="stHorizontalBlock"]:has(.st-key-fruit0)>div,div[data-testid="stHorizontalBlock"]:has(.st-key-fruit2)>div{min-width:0!important;width:50%!important;flex:1!important}}</style>''',unsafe_allow_html=True)
+
+    st.markdown('''<style>
+    .price-date {
+        font-size:clamp(28px,7vw,40px);
+        font-weight:800;
+        line-height:1.2;
+        font-variant-numeric:tabular-nums;
+    }
+    @media (max-width:480px) {
+        div[data-testid="stHorizontalBlock"]:has(.st-key-price_refresh) {
+            flex-wrap:nowrap;
+            gap:.35rem;
+        }
+        div[data-testid="stHorizontalBlock"]:has(.st-key-price_refresh) > div {
+            min-width:0;
+            flex:1;
+        }
+        .st-key-price_refresh button, .st-key-price_back button, .st-key-price_home button {
+            padding-inline:.2rem;
+        }
+        .st-key-price_refresh button p, .st-key-price_back button p, .st-key-price_home button p {
+            font-size:.9rem !important;
+        }
+    }
+    </style>''', unsafe_allow_html=True)
     for i,fruit in enumerate(FRUITS):
         st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 92px;min-height:137px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
     for i in range(3):
@@ -224,6 +249,37 @@ def main():
         else:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><div><h2>{html.escape(fl(fruit))}</h2><b>📍 {html.escape(rl(region))}</b></div></div>',unsafe_allow_html=True)
             rows=home_latest(records,region,fruit)
+            for category, label in (
+                ('산지', t('ราคาหน้าสวน', '산지가격')),
+                ('도매', t('ราคาขายส่ง', '도매가격')),
+                ('소매', t('ราคาขายปลีก', '소매가격')),
+            ):
+                st.subheader(label)
+                category_rows = [r for r in rows if category in r['kind']]
+                if not category_rows:
+                    st.info(t('ยังไม่มีข้อมูลราคา', '가격 미확보'))
+                for r in category_rows:
+                    with st.container(border=True):
+                        st.caption(t('วันที่อ้างอิงราคา', '가격 기준일'))
+                        st.markdown(f'<div class="price-date">{html.escape(r["date"])}</div>', unsafe_allow_html=True)
+                        age=(today_th()-date.fromisoformat(r['date'])).days
+                        if age==0: st.success('🟢 '+t('วันนี้','당일'))
+                        elif age==1:st.warning('🟠 '+t('เมื่อวาน','전일'))
+                        else:st.warning('🕒 '+t('ราคาล่าสุดที่มีข้อมูล ไม่ใช่ราคาวันนี้','과거 자료 · 오늘 가격 아님'))
+                        st.caption((r['market'] if ko else MARKET_TH.get(r['market'],r['market']))+' · '+kl(r['kind'])+' · '+r['source'])
+                        if r in SEED and r not in live:st.caption(t('ข้อมูลอ้างอิงเดิม','기존 참고자료'))
+                        st.markdown(f'<div class="pricebig">{html.escape(price(r))} <span class="unit">฿/kg</span></div>',unsafe_allow_html=True)
+                        c=compare_record(r,records)
+                        if c:
+                            pct,prev=c; arrow='↑' if pct>0 else '↓' if pct<0 else '→'; color='green' if pct>0 else 'red' if pct<0 else 'gray'
+                            st.markdown(f':{color}[**{arrow} {abs(pct):.1f}%**] · '+t('เทียบข้อมูล','비교 기준')+' '+prev)
+                            st.caption(t('คำนวณจากค่ากลางของช่วงราคา','가격 범위의 중간값 기준'))
+                        else:st.caption('— '+t('ไม่มีข้อมูลเปรียบเทียบ','비교 자료 없음'))
+                        audio([{'label':'🔊 '+t('ฟังราคา','가격 듣기'),'text':thai_speech(r,records)}])
+                        with st.expander(t('รายละเอียดและแหล่งข้อมูล','품종·등급·출처')):
+                            st.write((r['variety'] if ko else VAR_TH.get(r['variety'],r['variety']))+' · '+t('เกรด','등급')+' '+(r['grade'] if ko else GRADE_TH.get(r['grade'],r['grade'])))
+                            st.markdown(f'[{t("แหล่งข้อมูล","출처")}: {r["source"]}]({r["url"]})')
+                            if r in SEED and r not in live:st.caption(t('ข้อมูลอ้างอิงเดิม ยังไม่ได้ตรวจสอบซ้ำในครั้งนี้','V1에서 가져온 참고자료 · 이번에 원문 재검증하지 않음'))
             if not rows:
                 st.info(t('ยังไม่เคยได้รับข้อมูลราคาของพื้นที่นี้','이 지역은 아직 확보된 가격 기록이 없어'))
                 audio([{'label':'🔊 '+t('ฟัง','듣기'),'text':f'{FRUITS[fruit]} {REGION_TH[region]} ยังไม่มีข้อมูลราคาที่ยืนยันได้'}])
@@ -239,29 +295,25 @@ def main():
                                 if alt in SEED and alt not in live:st.caption(t('ข้อมูลอ้างอิงเดิม','기존 참고자료'))
                                 audio([{'label':'🔊 '+t('ฟังราคา','가격 듣기'),'text':thai_speech(alt,records)}])
                                 st.markdown(f'[{t("แหล่งข้อมูล","출처")}]({alt["url"]})')
-            for r in rows:
-                with st.container(border=True):
-                    age=(today_th()-date.fromisoformat(r['date'])).days
-                    if age==0: st.success('🟢 '+t('วันนี้','당일')+' · '+r['date'])
-                    elif age==1:st.warning('🟠 '+t('เมื่อวาน','전일')+' · '+r['date'])
-                    else:st.warning('🕒 '+t('ราคาล่าสุดที่มีข้อมูล ไม่ใช่ราคาวันนี้','과거 자료 · 오늘 가격 아님')+' · '+r['date'])
-                    st.caption((r['market'] if ko else MARKET_TH.get(r['market'],r['market']))+' · '+kl(r['kind'])+' · '+r['source'])
-                    if r in SEED and r not in live:st.caption(t('ข้อมูลอ้างอิงเดิม','기존 참고자료'))
-                    st.markdown(f'<div class="pricebig">{html.escape(price(r))} <span class="unit">฿/kg</span></div>',unsafe_allow_html=True)
-                    c=compare_record(r,records)
-                    if c:
-                        pct,prev=c; arrow='↑' if pct>0 else '↓' if pct<0 else '→'; color='green' if pct>0 else 'red' if pct<0 else 'gray'
-                        st.markdown(f':{color}[**{arrow} {abs(pct):.1f}%**] · '+t('เทียบข้อมูล','비교 기준')+' '+prev)
-                        st.caption(t('คำนวณจากค่ากลางของช่วงราคา','가격 범위의 중간값 기준'))
-                    else:st.caption('— '+t('ไม่มีข้อมูลเปรียบเทียบ','비교 자료 없음'))
-                    audio([{'label':'🔊 '+t('ฟังราคา','가격 듣기'),'text':thai_speech(r,records)}])
-                    with st.expander(t('รายละเอียดและแหล่งข้อมูล','품종·등급·출처')):
-                        st.write((r['variety'] if ko else VAR_TH.get(r['variety'],r['variety']))+' · '+t('เกรด','등급')+' '+(r['grade'] if ko else GRADE_TH.get(r['grade'],r['grade'])))
-                        st.markdown(f'[{t("แหล่งข้อมูล","출처")}: {r["source"]}]({r["url"]})')
-                        if r in SEED and r not in live:st.caption(t('ข้อมูลอ้างอิงเดิม ยังไม่ได้ตรวจสอบซ้ำในครั้งนี้','V1에서 가져온 참고자료 · 이번에 원문 재검증하지 않음'))
-            if st.button(t('↻ อัปเดตราคา','↻ 시세 새로고침'),use_container_width=True):collect.clear();st.rerun()
-            st.button(t('← เปลี่ยนพื้นที่','← 지역 다시 선택'),on_click=lambda:st.session_state.update(region_v2=None),use_container_width=True)
-            st.button(t('🏠 เลือกผลไม้อื่น','🏠 다른 과일 선택'),on_click=home_reset,use_container_width=True)
+            refresh, back, home = st.columns(3)
+            refresh.button(
+                t('↻ รีเฟรช', '↻ 새로고침'),
+                key='price_refresh',
+                on_click=collect.clear,
+                use_container_width=True,
+            )
+            back.button(
+                t('← ย้อนกลับ', '← 뒤로가기'),
+                key='price_back',
+                on_click=lambda: st.session_state.update(region_v2=None),
+                use_container_width=True,
+            )
+            home.button(
+                t('🏠 หน้าหลัก', '🏠 홈'),
+                key='price_home',
+                on_click=home_reset,
+                use_container_width=True,
+            )
     else:
         st.subheader(t('ค้นหาราคา','조건별 시세 검색'))
         regions=st.multiselect(t('พื้นที่','지역'),REGIONS,default=REGIONS,format_func=rl)
