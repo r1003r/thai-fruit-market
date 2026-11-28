@@ -377,14 +377,14 @@ def speech_html(items, ko=False, *, guide=False, compact=False):
         )
     if compact:
         button_style = "button{min-height:35px;font-size:16px;padding:0 4px} #status{overflow-wrap:anywhere}"
-    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#f3f3f8;color:#2d2a4a;border:1px solid #dcdbe7;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
+    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#f3f3f8;color:#2d2a4a;border:1px solid #dcdbe7;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#4f4b64;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
 
 def main():
     import streamlit as st
     import streamlit.components.v1 as components
     import pandas as pd
     st.set_page_config(page_title='ราคาผลไม้ภาคเหนือ | Thai Fruit',page_icon='🥭',layout='centered')
-    st.markdown('''<style>.block-container{max-width:720px;padding:1.3rem 1rem 2rem} [data-testid="stMetricValue"]{font-size:2.3rem!important} div[data-testid="stButton"] button{min-height:52px;border-radius:14px;font-weight:700} div[data-testid="stButton"] button p{font-size:1.03rem} .pricebig{font-size:clamp(38px,9vw,64px);font-weight:800;line-height:1.15;letter-spacing:-1px;color:inherit}.unit{font-size:18px;font-weight:500;letter-spacing:0}.subtle{font-size:14px;opacity:.8}.fruithead{display:flex;align-items:center;gap:10px}.fruithead img{width:80px;height:70px;object-fit:contain} @media(max-width:480px){.block-container{padding-left:.7rem;padding-right:.7rem}}</style>''',unsafe_allow_html=True)
+    st.markdown('''<style>.block-container{max-width:720px;padding:1.3rem 1rem 2rem} [data-testid="stMetricValue"]{font-size:2.3rem!important} div[data-testid="stButton"] button{min-height:52px;border-radius:14px;font-weight:700} div[data-testid="stButton"] button p{font-size:1.03rem} .pricebig{font-size:clamp(38px,9vw,64px);font-weight:800;line-height:1.15;letter-spacing:-1px;color:inherit}.unit{font-size:18px;font-weight:500;letter-spacing:0}.subtle{font-size:14px;color:#4f4b64}.fruithead{display:flex;align-items:center;gap:10px}.fruithead img{width:80px;height:70px;object-fit:contain} @media(max-width:480px){.block-container{padding-left:.7rem;padding-right:.7rem}}</style>''',unsafe_allow_html=True)
 
     st.markdown('''<style>
     .price-date {
@@ -409,12 +409,110 @@ def main():
     .st-key-home_footer_space {
         height:4rem;
     }
-    .stApp {
+    :root {
         --flag-navy:#2d2a4a;
         --flag-red:#a51931;
         --flag-white:#fff;
+        --muted-ink:#4f4b64;
+        --field-border:#827e95;
+    }
+    .stApp, .stApp [data-testid="stHeader"] {
+        color-scheme:light;
         background:var(--flag-white);
         color:var(--flag-navy);
+    }
+    .stApp :is([data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"],
+                [data-testid="stMetric"], [data-testid="stExpander"] summary,
+                [data-testid="stToolbar"]) {
+        color:var(--flag-navy);
+    }
+    .stApp :is([data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"],
+                [data-testid="stExpander"] summary) :is(p, span, h1, h2, h3, h4) {
+        color:inherit;
+    }
+    .stApp [data-testid="stCaptionContainer"],
+    .stApp [data-testid="stMarkdownContainer"] .app-summary {
+        color:var(--muted-ink);
+    }
+    .stApp [data-testid="stMarkdownContainer"] a {
+        color:var(--flag-red);
+        text-decoration:underline;
+    }
+    .stApp :is([data-baseweb="input"], [data-baseweb="base-input"],
+                [data-baseweb="select"] > div) {
+        background-color:var(--flag-white);
+        color:var(--flag-navy);
+    }
+    .stApp :is([data-baseweb="input"], [data-baseweb="select"] > div) {
+        border-color:var(--field-border);
+    }
+    .stApp :is([data-baseweb="input"], [data-baseweb="select"]) input {
+        color:var(--flag-navy);
+        caret-color:var(--flag-navy);
+    }
+    .stApp input::placeholder {
+        color:var(--muted-ink);
+        opacity:1;
+    }
+    .stApp :is([data-baseweb="input"], [data-baseweb="select"]) svg {
+        color:var(--flag-navy);
+        fill:currentColor;
+    }
+    .stApp [data-baseweb="tag"] {
+        background:#f8e9ed;
+        color:var(--flag-navy);
+    }
+    .stApp [data-baseweb="tag"] span {
+        color:inherit;
+    }
+    [data-baseweb="popover"] :is([role="listbox"], [role="option"],
+                                  [data-baseweb="calendar"], [data-baseweb="calendar"] button) {
+        color:var(--flag-navy);
+        background-color:var(--flag-white);
+    }
+    [data-baseweb="popover"] :is([role="option"]:hover, [role="option"][aria-selected="true"],
+                                  [data-baseweb="calendar"] button:hover) {
+        background-color:#f3e5ea;
+    }
+    .stApp [data-testid="stAlertContainer"] {
+        background-color:#f4f2f8;
+        color:var(--flag-navy);
+    }
+    .stApp :is([data-testid="stButton"], [data-testid="stFormSubmitButton"],
+               [role="radiogroup"] label, [data-testid="stExpander"] summary)
+            [data-testid="stMarkdownContainer"] {
+        color:inherit;
+    }
+    .stApp :is(button, input, [role="combobox"], summary):focus-visible {
+        outline:2px solid var(--flag-red);
+        outline-offset:2px;
+    }
+    .stApp :is([data-testid="stButton"], [data-testid="stFormSubmitButton"]) button:disabled {
+        color:var(--muted-ink);
+        background:#f3f2f6;
+        opacity:1;
+    }
+    :is(.st-key-language, .st-key-search_view) [role="radiogroup"] label {
+        box-sizing:border-box;
+        min-height:38px;
+        padding:5px 12px;
+        border:1px solid #c8c6d6;
+        border-radius:8px;
+        background:#fff;
+        color:var(--flag-navy);
+    }
+    :is(.st-key-language, .st-key-search_view) [role="radiogroup"] label p {
+        color:inherit !important;
+        font-weight:700;
+    }
+    :is(.st-key-language, .st-key-search_view) [role="radiogroup"] label:has(input:checked) {
+        background:var(--flag-navy);
+        color:#fff;
+        border-color:var(--flag-navy);
+    }
+    :is(.st-key-language, .st-key-search_view) [role="radiogroup"] label:has(input:focus-visible) {
+        outline:2px solid var(--flag-red);
+        outline-offset:2px;
     }
     .flag-stripe {
         height:5px;
