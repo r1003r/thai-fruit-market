@@ -339,19 +339,25 @@ def thai_speech(r, records):
         result+=f' เทียบกับข้อมูลวันที่ {p.day} {months[p.month-1]} ราคา '+('เพิ่มขึ้น' if pct>0 else 'ลดลง' if pct<0 else 'เท่าเดิม')+(f' {abs(pct):.1f} เปอร์เซ็นต์' if pct else '')
     return result
 
-def speech_html(items, ko=False):
+def speech_html(items, ko=False, *, vertical=False):
     # Native click inside iframe is required by iOS browser speech policies.
     payload=json.dumps(items,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
     unavailable='태국어 음성을 기기에서 사용할 수 없어. 설정에서 태국어 음성을 추가해 줘.' if ko else 'ไม่พบเสียงภาษาไทยในเครื่อง กรุณาเปิดใช้เสียงภาษาไทยในการตั้งค่า'
     playing='태국어 음성 재생 중' if ko else 'กำลังอ่านภาษาไทย'
-    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#edf7ef;color:#184d31;border:1px solid #9dc4a6;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
+    button_style = (
+        "button{min-width:0;min-height:176px;padding:8px 4px;"
+        "font-size:clamp(12px,18vw,16px);line-height:1.35;white-space:pre-line;"
+        "overflow-wrap:anywhere} #status{font-size:11px;overflow-wrap:anywhere}"
+        if vertical else ""
+    )
+    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#edf7ef;color:#184d31;border:1px solid #9dc4a6;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
 
 def main():
     import streamlit as st
     import streamlit.components.v1 as components
     import pandas as pd
     st.set_page_config(page_title='ราคาผลไม้ภาคเหนือ | Thai Fruit',page_icon='🥭',layout='centered')
-    st.markdown('''<style>.block-container{max-width:720px;padding:1.3rem 1rem 2rem} [data-testid="stMetricValue"]{font-size:2.3rem!important} div[data-testid="stButton"] button{min-height:52px;border-radius:14px;font-weight:700} div[data-testid="stButton"] button p{font-size:1.03rem} .pricebig{font-size:clamp(38px,9vw,64px);font-weight:800;line-height:1.15;letter-spacing:-1px;color:inherit}.unit{font-size:18px;font-weight:500;letter-spacing:0}.subtle{font-size:14px;opacity:.8}.fruithead{display:flex;align-items:center;gap:10px}.fruithead img{width:80px;height:70px;object-fit:contain} @media(max-width:480px){.block-container{padding-left:.7rem;padding-right:.7rem}div[data-testid="stHorizontalBlock"]:has(.st-key-fruit0),div[data-testid="stHorizontalBlock"]:has(.st-key-fruit2){flex-wrap:nowrap!important}div[data-testid="stHorizontalBlock"]:has(.st-key-fruit0)>div,div[data-testid="stHorizontalBlock"]:has(.st-key-fruit2)>div{min-width:0!important;width:50%!important;flex:1!important}}</style>''',unsafe_allow_html=True)
+    st.markdown('''<style>.block-container{max-width:720px;padding:1.3rem 1rem 2rem} [data-testid="stMetricValue"]{font-size:2.3rem!important} div[data-testid="stButton"] button{min-height:52px;border-radius:14px;font-weight:700} div[data-testid="stButton"] button p{font-size:1.03rem} .pricebig{font-size:clamp(38px,9vw,64px);font-weight:800;line-height:1.15;letter-spacing:-1px;color:inherit}.unit{font-size:18px;font-weight:500;letter-spacing:0}.subtle{font-size:14px;opacity:.8}.fruithead{display:flex;align-items:center;gap:10px}.fruithead img{width:80px;height:70px;object-fit:contain} @media(max-width:480px){.block-container{padding-left:.7rem;padding-right:.7rem}}</style>''',unsafe_allow_html=True)
 
     st.markdown('''<style>
     .price-date {
@@ -376,6 +382,22 @@ def main():
     .st-key-home_footer_space {
         height:4rem;
     }
+    .st-key-home_choices div[data-testid="stHorizontalBlock"] {
+        flex-wrap:nowrap !important;
+        gap:.5rem;
+    }
+    .st-key-home_choices div[data-testid="stHorizontalBlock"] > div {
+        min-width:0 !important;
+    }
+    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(> div .st-key-home_listen) > div:first-child {
+        flex:1 1 0 !important;
+    }
+    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(> div .st-key-home_listen) > div:last-child {
+        flex:0 0 clamp(64px, 21%, 106px) !important;
+    }
+    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(.st-key-fruit_grid) div[data-testid="stHorizontalBlock"] > div {
+        flex:1 1 0 !important;
+    }
     .st-key-region_choices div[data-testid="stHorizontalBlock"] {
         flex-wrap:nowrap !important;
         gap:.35rem;
@@ -383,6 +405,9 @@ def main():
     .st-key-region_choices div[data-testid="stHorizontalBlock"] > div {
         min-width:0 !important;
         flex:1 1 0 !important;
+    }
+    .st-key-region_choices :is(.st-key-region0, .st-key-region1, .st-key-region2) {
+        gap:.25rem;
     }
     .st-key-page_actions {
         position:fixed !important;
@@ -425,7 +450,7 @@ def main():
     }
     </style>''', unsafe_allow_html=True)
     for i,fruit in enumerate(FRUITS):
-        st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 92px;min-height:137px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
+        st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 72px;min-height:114px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
     for i in range(3):
         st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:center 5px;background-size:auto 25px;min-height:55px!important;padding:30px 2px 4px!important;justify-content:center!important}} .st-key-region{i} button p{{font-size:.8rem!important;white-space:nowrap;}}</style>''',unsafe_allow_html=True)
     language=st.radio('Language / ภาษา / 언어',['ไทย','한국어'],horizontal=True,label_visibility='collapsed',key='language')
@@ -502,16 +527,28 @@ def main():
         fruit=st.session_state.fruit_v2;region=st.session_state.region_v2
         if fruit is None:
             st.subheader(t('1 · เลือกผลไม้','1 · 과일 선택'))
-            audio([{'label':'🔊 '+t('ฟังวิธีใช้','사용법 듣기'),'text':'เลือกภาพผลไม้ที่ต้องการ แล้วเลือกพื้นที่ จากนั้นกดปุ่มลำโพงเพื่อฟังราคา'}])
-            for start in (0,2):
-                cols=st.columns(2)
-                for j,f in enumerate(list(FRUITS)[start:start+2]):
-                    with cols[j],st.container(key=f'fruit{start+j}'):
-                        st.button(fl(f),key=f'pickfruit{start+j}',use_container_width=True,on_click=lambda f=f:st.session_state.update(fruit_v2=f,region_v2=None))
+            with st.container(key='home_choices'):
+                fruit_column, listen_column = st.columns((4, 1))
+                with fruit_column, st.container(key='fruit_grid'):
+                    fruits = list(FRUITS)
+                    for start in range(0, len(fruits), 2):
+                        columns = st.columns(2)
+                        for i, (column, name) in enumerate(zip(columns, fruits[start:start + 2]), start):
+                            with column, st.container(key=f'fruit{i}'):
+                                st.button(fl(name), key=f'pickfruit{i}', use_container_width=True,
+                                          on_click=st.session_state.update,
+                                          kwargs={'fruit_v2': name, 'region_v2': None})
+                with listen_column, st.container(key='home_listen'):
+                    instructions = [{
+                        'label': '🔊\n' + t('ฟังวิธีใช้', '사용법 듣기'),
+                        'aria': t('ฟังวิธีใช้', '사용법 듣기'),
+                        'text': 'เลือกภาพผลไม้ที่ต้องการ แล้วเลือกพื้นที่ จากนั้นกดปุ่มลำโพงเพื่อฟังราคา',
+                    }]
+                    components.html(speech_html(instructions, ko, vertical=True), height=236,
+                                    scrolling=False)
         elif region is None:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><h2>{html.escape(fl(fruit))}</h2></div>',unsafe_allow_html=True)
             st.subheader(t('2 · เลือกพื้นที่','2 · 지역 선택'))
-            audio([{'label':f'🔊 {i+1}','text':REGION_TH[r]} for i,r in enumerate(REGIONS)])
             with st.container(key='region_choices'):
                 columns = st.columns(len(REGIONS))
                 for i, (column, region_name) in enumerate(zip(columns, REGIONS)):
@@ -519,6 +556,11 @@ def main():
                         st.button(f'{i+1} · {rl(region_name)}', key=f'pickregion{i}',
                                   use_container_width=True, on_click=st.session_state.update,
                                   kwargs={'region_v2': region_name})
+                        audio([{
+                            'label': f'🔊 {i+1}',
+                            'aria': t('ฟังชื่อพื้นที่', '지역명 듣기') + ' · ' + rl(region_name),
+                            'text': REGION_TH[region_name],
+                        }])
                         available = home_latest(records, region_name, fruit)
                         if available:
                             st.caption(t('ราคาล่าสุดที่มีข้อมูล','확보된 최신 자료') + ' · ' + available[0]['date'])
