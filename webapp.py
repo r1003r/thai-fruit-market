@@ -37,6 +37,9 @@ def today_th(): return datetime.now(ZoneInfo('Asia/Bangkok')).date()
 
 def identify(name):
     if any(term in name for term in ('แช่แข็ง', 'อบแห้ง', 'น้ำผลไม้', 'กวน', 'กระป๋อง')): return None
+    for item, (_, thai_name) in EXTRA_FRUITS.items():
+        if thai_name in name or (item == '아보카도' and 'อะโวคาโด' in name):
+            return item
     if 'มะม่วง' in name: return '망고'
     if 'ลำไย' in name: return '람야이(용안)'
     if 'มะละกอ' in name: return '파파야'
@@ -57,7 +60,10 @@ def parse_market(html, fruit, url, source):
             continue
         for tr in table.select('tr'):
             cells = [cell.get_text(' ', strip=True) for cell in tr.select('td')]
-            if len(cells) < 2 or identify(cells[0]) != fruit:
+            if len(cells) < 2:
+                continue
+            item = VEGETABLES.get(cells[0], cells[0]) if fruit is None else fruit
+            if fruit is not None and identify(cells[0]) != fruit:
                 continue
             amount = re.fullmatch(r'([\d,.]+)(?:\s*[–—-]\s*([\d,.]+))?\s*บาท\s*/\s*(?:กก\.?|กิโลกรัม)', cells[1])
             if not amount:
@@ -65,7 +71,7 @@ def parse_market(html, fruit, url, source):
             low = positive_price(amount[1])
             high = positive_price(amount[2] or amount[1])
             if low and high and low <= high:
-                result.append(row(dated, region, market, fruit, cells[0], '미표기',
+                result.append(row(dated, region, market, item, cells[0], '미표기',
                                   kind, low, high, 'CheckRaka', url))
     return result
 
@@ -74,6 +80,25 @@ def fetch_fruit(item):
     fruit, slug, market_slug = item
     url = CHECK_BASE + slug + '-today/' + market_slug + '/'
     return parse_market(fetch_source(url).text, fruit, url, CHECK_MARKETS[market_slug])
+
+
+VEGETABLES = {
+    'มะเขือเทศ': '토마토', 'แตงกวา': '오이', 'แครอท': '당근',
+    'ฟักทอง': '호박', 'มันฝรั่ง': '감자', 'ข้าวโพดหวาน': '단옥수수',
+    'กะหล่ำปลี': '양배추', 'ผักกาดขาว': '배추', 'ขิง': '생강',
+    'ผักชี': '고수', 'ถั่วฝักยาว': '롱빈', 'กระเจี๊ยบเขียว': '오크라',
+    'บล็อคโคลี่': '브로콜리', 'ดอกกะหล่ำ': '콜리플라워',
+}
+EXTRA_FRUITS = {
+    '수박': ('watermelon', 'แตงโม'), '두리안': ('durian', 'ทุเรียน'),
+    '파인애플': ('pineapple', 'สับปะรด'), '아보카도': ('avocado', 'อโวคาโด'),
+    '포멜로': ('pomelo', 'ส้มโอ'), '칸탈루프': ('cantaloupe', 'แคนตาลูป'),
+}
+
+
+def fetch_vegetables(market_slug):
+    url = CHECK_BASE + 'vegetable-today/' + market_slug + '/'
+    return parse_market(fetch_source(url).text, None, url, CHECK_MARKETS[market_slug])
 
 
 MAJOR_FRUITS = {
@@ -339,7 +364,7 @@ def thai_speech(r, records):
         result+=f' เทียบกับข้อมูลวันที่ {p.day} {months[p.month-1]} ราคา '+('เพิ่มขึ้น' if pct>0 else 'ลดลง' if pct<0 else 'เท่าเดิม')+(f' {abs(pct):.1f} เปอร์เซ็นต์' if pct else '')
     return result
 
-def speech_html(items, ko=False, *, vertical=False):
+def speech_html(items, ko=False, *, vertical=False, compact=False):
     # Native click inside iframe is required by iOS browser speech policies.
     payload=json.dumps(items,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
     unavailable='태국어 음성을 기기에서 사용할 수 없어. 설정에서 태국어 음성을 추가해 줘.' if ko else 'ไม่พบเสียงภาษาไทยในเครื่อง กรุณาเปิดใช้เสียงภาษาไทยในการตั้งค่า'
@@ -350,6 +375,8 @@ def speech_html(items, ko=False, *, vertical=False):
         "overflow-wrap:anywhere} #status{font-size:11px;overflow-wrap:anywhere}"
         if vertical else ""
     )
+    if compact:
+        button_style = "button{min-height:35px;font-size:16px;padding:0 4px} #status{overflow-wrap:anywhere}"
     return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#edf7ef;color:#184d31;border:1px solid #9dc4a6;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
 
 def main():
@@ -452,14 +479,16 @@ def main():
     for i,fruit in enumerate(FRUITS):
         st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 72px;min-height:114px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
     for i in range(3):
-        st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:center 5px;background-size:auto 25px;min-height:55px!important;padding:30px 2px 4px!important;justify-content:center!important}} .st-key-region{i} button p{{font-size:.8rem!important;white-space:nowrap;}}</style>''',unsafe_allow_html=True)
+        st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:center 5px;background-size:auto 25px;min-height:71.5px!important;padding:30px 2px 4px!important;justify-content:center!important}} .st-key-region{i} button p{{font-size:.8rem!important;white-space:nowrap;}}</style>''',unsafe_allow_html=True)
     language=st.radio('Language / ภาษา / 언어',['ไทย','한국어'],horizontal=True,label_visibility='collapsed',key='language')
     ko=language=='한국어'
     def t(k,h):return h if ko else k
-    def fl(f):return {'오렌지·감귤':'감귤'}.get(f,f) if ko else FRUITS[f]
+    names_th = FRUITS | {name: thai for name, (_, thai) in EXTRA_FRUITS.items()}
+    names_th.update({name: thai for thai, name in VEGETABLES.items()})
+    def fl(f):return {'오렌지·감귤':'감귤'}.get(f,f) if ko else names_th.get(f, f)
     def rl(r):return r if ko else REGION_TH[r]
     def kl(k):return k if ko else KIND_TH.get(k,k)
-    def audio(items,height=84):components.html(speech_html(items,ko),height=height,scrolling=False)
+    def audio(items,height=84,*,compact=False):components.html(speech_html(items,ko,compact=compact),height=height,scrolling=False)
     st.title(t('ราคาผลไม้ภาคเหนือ','태국 북부 과일 시세'))
     st.caption(t('ราคาล่าสุดที่มีข้อมูล · บาท/กก.','확보된 최신 시세 · 바트/kg'))
     if 'page_v2' not in st.session_state:st.session_state.page_v2='home'
@@ -467,7 +496,8 @@ def main():
         st.session_state.update(fruit_v2=None,region_v2=None)
     if 'region_v2' not in st.session_state:st.session_state.region_v2=None
     def home_reset():st.session_state.update(page_v2='home',fruit_v2=None,region_v2=None)
-    def search_page():st.session_state.page_v2='search'
+    def search_page():
+        st.session_state.update(page_v2='search', search_view='feed')
     @st.cache_data(ttl=REFRESH_INTERVAL,show_spinner=False)
     def collect():
         tasks = [
@@ -482,7 +512,11 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(collect_source, tasks))
         return [r for data, _ in results for r in data], [status for _, status in results], datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()
-    live,status,checked_at=collect()
+    is_home = st.session_state.page_v2 == 'home'
+    if is_home:
+        live, status, checked_at = collect()
+    else:
+        live, status, checked_at = [], [], None
     previous=st.session_state.get('last_records_v3',[])
     try:
         records = store(live, seeds=SEED)
@@ -497,8 +531,9 @@ def main():
     def heartbeat():
         if time.monotonic()-st.session_state.last_render_v3>=REFRESH_INTERVAL.total_seconds():
             st.rerun(scope='app')
-    heartbeat()
-    st.caption(t('เวลาตรวจสอบล่าสุด (ไทย)','마지막 자동 조회 시각 (태국)')+' · '+datetime.fromisoformat(checked_at).strftime('%Y-%m-%d %H:%M'))
+    if is_home:
+        heartbeat()
+        st.caption(t('เวลาตรวจสอบล่าสุด (ไทย)','마지막 자동 조회 시각 (태국)')+' · '+datetime.fromisoformat(checked_at).strftime('%Y-%m-%d %H:%M'))
     def go_back():
         if st.session_state.page_v2 == 'search':
             st.session_state.page_v2 = 'home'
@@ -517,7 +552,7 @@ def main():
                           on_click=search_page, use_container_width=True)
             refresh, back, home = st.columns(3)
             refresh.button('↻', help=t('อัปเดตราคา', '새로고침'), key='page_refresh',
-                           on_click=collect.clear, use_container_width=True)
+                           on_click=collect.clear, disabled=not is_home, use_container_width=True)
             back.button('←', help=t('ย้อนกลับ', '뒤로가기'), key='page_back',
                         on_click=go_back, disabled=at_home, use_container_width=True)
             home.button('🏠', help=t('หน้าหลัก', '홈'), key='page_home',
@@ -553,6 +588,9 @@ def main():
                 columns = st.columns(len(REGIONS))
                 for i, (column, region_name) in enumerate(zip(columns, REGIONS)):
                     with column, st.container(key=f'region{i}'):
+                        available = home_latest(records, region_name, fruit)
+                        date_label = available[0]['date'] if available else t('ไม่มีข้อมูล', '날짜 없음')
+                        st.markdown(f'**{date_label}**')
                         st.button(f'{i+1} · {rl(region_name)}', key=f'pickregion{i}',
                                   use_container_width=True, on_click=st.session_state.update,
                                   kwargs={'region_v2': region_name})
@@ -560,10 +598,7 @@ def main():
                             'label': f'🔊 {i+1}',
                             'aria': t('ฟังชื่อพื้นที่', '지역명 듣기') + ' · ' + rl(region_name),
                             'text': REGION_TH[region_name],
-                        }])
-                        available = home_latest(records, region_name, fruit)
-                        if available:
-                            st.caption(t('ราคาล่าสุดที่มีข้อมูล','확보된 최신 자료') + ' · ' + available[0]['date'])
+                        }], height=78, compact=True)
         else:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><div><h2>{html.escape(fl(fruit))}</h2><b>📍 {html.escape(rl(region))}</b></div></div>',unsafe_allow_html=True)
             rows=home_latest(records,region,fruit)
@@ -627,37 +662,134 @@ def main():
                                 audio([{'label':'🔊 '+t('ฟังราคา','가격 듣기'),'text':thai_speech(alt,records)}])
                                 st.markdown(f'[{t("แหล่งข้อมูล","출처")}]({alt["url"]})')
     else:
-        st.subheader(t('ค้นหาราคา','조건별 시세 검색'))
-        regions=st.multiselect(t('พื้นที่','지역'), [*REGIONS, BANGKOK, ONLINE, CENTRAL], default=REGIONS, format_func=rl)
-        fruits=st.multiselect(t('ผลไม้','품목'),list(FRUITS),default=list(FRUITS),format_func=fl)
-        kinds=st.multiselect(t('ประเภทราคา','가격 종류'),sorted({r['kind'] for r in records}),format_func=kl)
-        start=st.date_input(t('วันที่เริ่มต้น','시작일'),min(date(2026,1,1),today_th()),max_value=today_th())
-        end=st.date_input(t('วันที่สิ้นสุด','종료일'),today_th(),max_value=today_th())
-        keyword=st.text_input(t('ตลาด / พันธุ์ / เกรด','시장·품종·등급 검색'))
-        if start > end:
-            st.error(t('วันที่สิ้นสุดต้องไม่ก่อนวันเริ่มต้น','종료일은 시작일 이후로 설정해 줘'))
-            page_actions()
-            return
-        rows=filtered(records,regions,fruits,kinds,start,end)
-        if keyword.strip():rows=[r for r in rows if keyword.strip().casefold() in ' '.join(str(r[k]) for k in ('market','variety','grade','source')) .casefold() or keyword.strip().casefold() in ' '.join([MARKET_TH.get(r['market'],''),VAR_TH.get(r['variety'],''),GRADE_TH.get(r['grade'],'')]).casefold()]
-        st.write(t('ผลการค้นหา','검색 결과')+f' {len(rows)}')
-        if not rows:st.info(t('ไม่พบข้อมูล','해당 조건에 확인된 자료 없음'))
-        for r in rows:
-            with st.container(border=True):
-                st.write(f'**{fl(r["fruit"])} · {price(r)} ฿/kg**')
-                st.caption(f'{r["date"]} | {rl(r["region"])} | {r["market"] if ko else MARKET_TH.get(r["market"],r["market"])} | {kl(r["kind"])} | {r["variety"] if ko else VAR_TH.get(r["variety"],r["variety"])} | {t("เกรด","등급")} {r["grade"] if ko else GRADE_TH.get(r["grade"],r["grade"])}')
-                st.markdown(f'[{t("แหล่งข้อมูล","원자료")} · {r["source"]}]({r["url"]})')
-        series={}
-        for r in rows:series.setdefault(tuple(r[k] for k in ('region','market','fruit','variety','grade','kind','source')),[]).append(r)
-        eligible={k:v for k,v in series.items() if len({r['date'] for r in v})>=2}
-        if eligible:
-            key=st.selectbox(t('แนวโน้มราคาเงื่อนไขเดียวกัน','동일 조건 가격 추이'),list(eligible),format_func=lambda k:' / '.join(k if ko else (rl(k[0]),MARKET_TH.get(k[1],k[1]),fl(k[2]),VAR_TH.get(k[3],k[3]),GRADE_TH.get(k[4],k[4]),kl(k[5]),k[6])))
-            df=pd.DataFrame(eligible[key]).sort_values('date').set_index('date')[['low','high']].rename(columns={'low':t('ต่ำสุด','최저·게시가'),'high':t('สูงสุด','최고·게시가')});st.line_chart(df)
-        else:st.caption(t('จะแสดงกราฟเมื่อมีข้อมูลอย่างน้อย 2 วันในเงื่อนไขเดียวกัน','동일 조건 날짜 2건 이상일 때 그래프 표시'))
+        search_fruits = MAJOR_FRUITS | EXTRA_FRUITS
+
+        province_sources = {'nabc_cm': ('치앙마이', NABC_CM), 'nabc_cr': ('치앙라이', NABC_CR)}
+        government_sources = {**{key: ('NABC/OAE', region) for key, (region, _) in province_sources.items()},
+                              'dit': ('MOC/DIT', BANGKOK)}
+
+        @st.cache_data(ttl=REFRESH_INTERVAL, show_spinner=False)
+        def lookup(market_ids, selections, include_all_vegetables):
+            tasks = []
+            for market_id in market_ids:
+                selected_major = [name for name in selections if name in MAJOR_FRUITS]
+                if market_id in province_sources:
+                    if selected_major:
+                        tasks.append(('NABC', fetch_province, province_sources[market_id]))
+                    continue
+                if market_id == 'dit':
+                    for name in selected_major:
+                        tasks.append(('MOC/DIT', fetch_moc, (name, MAJOR_FRUITS[name][1])))
+                    continue
+                _, market_name, _ = CHECK_MARKETS[market_id]
+                for fruit_name in selections:
+                    if fruit_name in search_fruits:
+                        slug, _ = search_fruits[fruit_name]
+                        tasks.append((market_name, fetch_fruit, (fruit_name, slug, market_id)))
+                if include_all_vegetables or any(name not in search_fruits for name in selections):
+                    tasks.append((market_name, fetch_vegetables, market_id))
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                return list(pool.map(collect_source, tasks))
+
+        def refresh_search(market_ids, selections, *, include_all_vegetables=False):
+            with st.spinner(t('กำลังดึงราคา', '시세 불러오는 중')):
+                fetched = lookup(tuple(sorted(market_ids)), tuple(sorted(selections)), include_all_vegetables)
+                updates = [record for batch, _ in fetched for record in batch
+                           if include_all_vegetables or record['fruit'] in selections]
+                try:
+                    updated = store(updates, seeds=SEED)
+                except (OSError, sqlite3.Error):
+                    updated = merge_records(records, accepted_updates(updates, records))
+                    st.warning(t('บันทึกประวัติไม่ได้', '시세 기록을 저장하지 못했어'))
+                st.session_state.last_records_v3 = updated
+            if not updates:
+                st.info(t('ไม่พบราคาใหม่ แสดงข้อมูลเดิมที่มี', '새 시세를 가져오지 못했어. 저장된 자료를 표시해.'))
+            return updated
+
+        def market_label(market):
+            if market in government_sources:
+                name, region = government_sources[market]
+            else:
+                region, name, _ = CHECK_MARKETS[market]
+            return f'{rl(region)} · {name if ko else MARKET_TH.get(name, name)}'
+
+        views = {'feed': t('ราคาล่าสุดตามตลาด', '시장별 최신'),
+                 'lookup': t('ค้นหาสินค้า', '품목 검색')}
+        view = st.radio(t('มุมมองราคา', '시세 화면'), list(views), horizontal=True,
+                        format_func=views.get, key='search_view', label_visibility='collapsed')
+        if view == 'feed':
+            for market_id, (_, name, kind) in CHECK_MARKETS.items():
+                with st.container(border=True):
+                    st.subheader(market_label(market_id))
+                    st.caption(kl(kind))
+                    if st.button(t('อัปเดตตลาดนี้', '이 시장 조회'), key=f'fetch_{market_id}'):
+                        records = refresh_search((market_id,), tuple(search_fruits), include_all_vegetables=True)
+                    history = [r for r in records if r['market'] == name and source_date(r['date'])]
+                    entries = [(r, compare_record(r, history)) for r in latest(history)]
+                    entries.sort(key=lambda entry: (entry[0]['date'], bool(entry[1] and entry[1][0])), reverse=True)
+                    if not entries:
+                        st.info(t('ยังไม่มีราคาที่บันทึกไว้', '저장된 시세 없음'))
+                        continue
+                    st.caption(t('วันที่ราคาล่าสุด', '최신 가격 기준일') + ' · ' + entries[0][0]['date'])
+
+                    def show_entry(entry):
+                        r, change = entry
+                        trend = f' · {"▲" if change[0] > 0 else "▼"} {abs(change[0]):.1f}%' if change and change[0] else ''
+                        st.markdown(f'**{fl(r["fruit"])} · {price(r)} ฿/kg**{trend}')
+                        st.caption(f'{r["date"]} · {r["variety"]}')
+                        st.markdown(f'[{t("แหล่งข้อมูล", "원자료")}]({r["url"]})')
+                    for entry in entries[:5]:
+                        show_entry(entry)
+                    if len(entries) > 5:
+                        with st.expander(t('ดูราคาเพิ่มเติม', '이 시장 시세 더 보기')):
+                            for entry in entries[5:]:
+                                show_entry(entry)
+            st.caption(t('เชียงใหม่ · ยังไม่มีแหล่งราคาขายส่งที่อัปเดตสม่ำเสมอ',
+                         '치앙마이 · 정기 갱신 도매 시세 미확인'))
+        else:
+            options = list(dict.fromkeys([*search_fruits, *VEGETABLES.values(),
+                                          *(r['fruit'] for r in records)]))
+            with st.form('market_lookup'):
+                market_ids = st.multiselect(t('ตลาด', '시장'), [*CHECK_MARKETS, *government_sources],
+                                            default=['taladlanmuang'], format_func=market_label)
+                selections = st.multiselect(t('สินค้า', '품목'), options, format_func=fl)
+                kinds = st.multiselect(t('ประเภทราคา', '가격 종류'), sorted({r['kind'] for r in records}), format_func=kl)
+                start = st.date_input(t('วันที่เริ่มต้น','시작일'), today_th()-timedelta(days=30), max_value=today_th())
+                end = st.date_input(t('วันที่สิ้นสุด','종료일'), today_th(), max_value=today_th())
+                keyword = st.text_input(t('พันธุ์ / เกรด', '품종·등급 검색'))
+                submitted = st.form_submit_button(t('ค้นหาราคา', '조회'))
+            if submitted and (not market_ids or not selections or start > end):
+                st.warning(t('เลือกตลาด สินค้า และช่วงวันที่ให้ถูกต้อง', '시장과 품목을 선택하고 날짜 범위를 확인해 줘.'))
+            elif submitted:
+                records = refresh_search(market_ids, selections)
+                st.session_state.market_search_filters_v2 = (market_ids, selections, kinds, start, end, keyword)
+            if 'market_search_filters_v2' in st.session_state:
+                market_ids, selections, kinds, start, end, keyword = st.session_state.market_search_filters_v2
+                names = {CHECK_MARKETS[key][1] for key in market_ids if key in CHECK_MARKETS}
+                official = {government_sources[key] for key in market_ids if key in government_sources}
+                candidates = [r for r in records if r['market'] in names
+                              or (r['source'], r['region']) in official]
+                rows = filtered(candidates, [*REGIONS, CENTRAL, ONLINE, BANGKOK],
+                                selections, kinds, start, end)
+                if keyword.strip():rows=[r for r in rows if keyword.strip().casefold() in ' '.join(str(r[k]) for k in ('market','variety','grade','source')) .casefold() or keyword.strip().casefold() in ' '.join([MARKET_TH.get(r['market'],''),VAR_TH.get(r['variety'],''),GRADE_TH.get(r['grade'],'')]).casefold()]
+                st.write(t('ผลการค้นหา','검색 결과')+f' {len(rows)}')
+                if not rows:st.info(t('ไม่พบข้อมูล','해당 조건에 확인된 자료 없음'))
+                for r in rows:
+                    with st.container(border=True):
+                        st.write(f'**{fl(r["fruit"])} · {price(r)} ฿/kg**')
+                        st.caption(f'{r["date"]} | {rl(r["region"])} | {r["market"] if ko else MARKET_TH.get(r["market"],r["market"])} | {kl(r["kind"])} | {r["variety"] if ko else VAR_TH.get(r["variety"],r["variety"])} | {t("เกรด","등급")} {r["grade"] if ko else GRADE_TH.get(r["grade"],r["grade"])}')
+                        st.markdown(f'[{t("แหล่งข้อมูล","원자료")} · {r["source"]}]({r["url"]})')
+                series={}
+                for r in rows:series.setdefault(tuple(r[k] for k in ('region','market','fruit','variety','grade','kind','source')),[]).append(r)
+                eligible={k:v for k,v in series.items() if len({r['date'] for r in v})>=2}
+                if eligible:
+                    key=st.selectbox(t('แนวโน้มราคาเงื่อนไขเดียวกัน','동일 조건 가격 추이'),list(eligible),format_func=lambda k:' / '.join(k if ko else (rl(k[0]),MARKET_TH.get(k[1],k[1]),fl(k[2]),VAR_TH.get(k[3],k[3]),GRADE_TH.get(k[4],k[4]),kl(k[5]),k[6])))
+                    df=pd.DataFrame(eligible[key]).sort_values('date').set_index('date')[['low','high']].rename(columns={'low':t('ต่ำสุด','최저·게시가'),'high':t('สูงสุด','최고·게시가')});st.line_chart(df)
+                else:st.caption(t('จะแสดงกราฟเมื่อมีข้อมูลอย่างน้อย 2 วันในเงื่อนไขเดียวกัน','동일 조건 날짜 2건 이상일 때 그래프 표시'))
     page_actions()
     with st.expander(t('สถานะข้อมูลและเว็บไซต์ต้นทาง','수집 상태 및 원본 조회')):
-        st.caption(t('ตรวจสอบทุก 30 นาทีขณะเปิดแอป · ราคาหน้าสวน NABC · ราคาขายส่ง CheckRaka · ราคาขายปลีก MOC/DIT กรุงเทพฯ และ Makro PRO',
-                     '앱을 열어 둔 동안 30분마다 조회 · NABC 산지 · CheckRaka 도매 · MOC/DIT 방콕 소매 · Makro PRO 온라인 회원가'))
+        st.caption(t('ตรวจสอบทุก 30 นาทีขณะเปิดหน้าหลัก · ราคาหน้าสวน NABC · ราคาขายส่ง CheckRaka · ราคาขายปลีก MOC/DIT กรุงเทพฯ และ Makro PRO',
+                     '홈 화면을 열어 둔 동안 30분마다 조회 · NABC 산지 · CheckRaka 도매 · MOC/DIT 방콕 소매 · Makro PRO 온라인 회원가'))
         for label, result in status:
             if isinstance(result, int):
                 st.write(f'{label} · {result} ' + t('รายการ', '건'))
