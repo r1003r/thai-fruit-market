@@ -364,20 +364,20 @@ def thai_speech(r, records):
         result+=f' เทียบกับข้อมูลวันที่ {p.day} {months[p.month-1]} ราคา '+('เพิ่มขึ้น' if pct>0 else 'ลดลง' if pct<0 else 'เท่าเดิม')+(f' {abs(pct):.1f} เปอร์เซ็นต์' if pct else '')
     return result
 
-def speech_html(items, ko=False, *, vertical=False, compact=False):
+def speech_html(items, ko=False, *, guide=False, compact=False):
     # Native click inside iframe is required by iOS browser speech policies.
     payload=json.dumps(items,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
     unavailable='태국어 음성을 기기에서 사용할 수 없어. 설정에서 태국어 음성을 추가해 줘.' if ko else 'ไม่พบเสียงภาษาไทยในเครื่อง กรุณาเปิดใช้เสียงภาษาไทยในการตั้งค่า'
     playing='태국어 음성 재생 중' if ko else 'กำลังอ่านภาษาไทย'
-    button_style = (
-        "button{min-width:0;min-height:176px;padding:8px 4px;"
-        "font-size:clamp(12px,18vw,16px);line-height:1.35;white-space:pre-line;"
-        "overflow-wrap:anywhere} #status{font-size:11px;overflow-wrap:anywhere}"
-        if vertical else ""
-    )
+    button_style = ""
+    if guide:
+        button_style = (
+            "button{min-height:36px;font-size:13px;padding:4px;white-space:nowrap}"
+            " #status{font-size:10px;overflow-wrap:anywhere}"
+        )
     if compact:
         button_style = "button{min-height:35px;font-size:16px;padding:0 4px} #status{overflow-wrap:anywhere}"
-    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#edf7ef;color:#184d31;border:1px solid #9dc4a6;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
+    return '''<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:transparent}#buttons{display:flex;gap:6px;flex-wrap:wrap}button{flex:1;min-width:54px;min-height:50px;background:#f3f3f8;color:#2d2a4a;border:1px solid #dcdbe7;border-radius:12px;font-size:20px;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #1550b0}#status{font-size:12px;color:#68766c;margin-top:4px;line-height:1.2}'''+button_style+'''</style><div id="buttons"></div><div id="status" role="status"></div><script>const items='''+payload+''';const unavailable='''+json.dumps(unavailable,ensure_ascii=False)+''';const playing='''+json.dumps(playing,ensure_ascii=False)+''';const synth=window.speechSynthesis;const status=document.getElementById('status');let active=null;if(synth){synth.getVoices();synth.addEventListener('voiceschanged',()=>synth.getVoices());}function speak(text){if(!synth||!window.SpeechSynthesisUtterance){status.textContent=unavailable;return;}const voices=synth.getVoices();const th=voices.find(v=>/^th([-_]|$)/i.test(v.lang));if(voices.length&&!th){status.textContent=unavailable;return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';if(th)u.voice=th;u.rate=0.88;active=u;u.onstart=()=>{status.textContent=playing};u.onend=()=>{status.textContent='';active=null};u.onerror=()=>{status.textContent=unavailable;active=null};synth.speak(u);}for(const item of items){const b=document.createElement('button');b.type='button';b.textContent=item.label;b.setAttribute('aria-label',item.aria||item.text);b.onclick=()=>speak(item.text);document.getElementById('buttons').appendChild(b);}</script></html>'''
 
 def main():
     import streamlit as st
@@ -409,21 +409,70 @@ def main():
     .st-key-home_footer_space {
         height:4rem;
     }
-    .st-key-home_choices div[data-testid="stHorizontalBlock"] {
-        flex-wrap:nowrap !important;
-        gap:.5rem;
+    .stApp {
+        --flag-navy:#2d2a4a;
+        --flag-red:#a51931;
+        --flag-white:#fff;
+        background:var(--flag-white);
+        color:var(--flag-navy);
     }
-    .st-key-home_choices div[data-testid="stHorizontalBlock"] > div {
+    .flag-stripe {
+        height:5px;
+        border-radius:4px;
+        background:linear-gradient(90deg,#a51931 0 16.67%,#efeff5 16.67% 33.33%,#2d2a4a 33.33% 66.67%,#efeff5 66.67% 83.33%,#a51931 83.33%);
+    }
+    .app-title {
+        text-align:center;
+        color:var(--flag-navy);
+        padding:0;
+        font-size:clamp(24px,5vw,34px);
+    }
+    .app-summary {
+        text-align:center;
+        color:#5c5a6b;
+        font-size:clamp(10px,2.8vw,13px);
+        white-space:nowrap;
+        font-variant-numeric:tabular-nums;
+    }
+    .st-key-home_heading [data-testid="stHorizontalBlock"],
+    .st-key-fruit_grid [data-testid="stHorizontalBlock"] {
+        flex-wrap:nowrap !important;
+        gap:.6rem;
+    }
+    .st-key-home_heading [data-testid="stHorizontalBlock"] > div,
+    .st-key-fruit_grid [data-testid="stHorizontalBlock"] > div {
         min-width:0 !important;
     }
-    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(> div .st-key-home_listen) > div:first-child {
+    .st-key-home_heading [data-testid="stHorizontalBlock"] > div:first-child {
         flex:1 1 0 !important;
     }
-    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(> div .st-key-home_listen) > div:last-child {
-        flex:0 0 clamp(64px, 21%, 106px) !important;
+    .st-key-home_heading [data-testid="stHorizontalBlock"] > div:last-child {
+        flex:0 0 122px !important;
     }
-    .st-key-home_choices div[data-testid="stHorizontalBlock"]:has(.st-key-fruit_grid) div[data-testid="stHorizontalBlock"] > div {
+    .fruit-choice-title {
+        font-size:1.05rem;
+        line-height:36px;
+        color:var(--flag-navy);
+        padding:0;
+    }
+    .st-key-fruit_grid [data-testid="stHorizontalBlock"] > div {
         flex:1 1 0 !important;
+    }
+    .stApp div[data-testid="stButton"] button,
+    .stApp div[data-testid="stFormSubmitButton"] button {
+        color:var(--flag-navy);
+        border-color:#deddea;
+        background-color:white;
+    }
+    .stApp .st-key-fruit_grid div[data-testid="stButton"] button {
+        background-color:#faf5f6;
+        border-color:#eadde0;
+    }
+    .stApp .st-key-home_search div[data-testid="stButton"] button,
+    .stApp .st-key-home_search button {
+        background-color:var(--flag-red);
+        color:white;
+        border-color:var(--flag-red);
     }
     .st-key-region_choices div[data-testid="stHorizontalBlock"] {
         flex-wrap:nowrap !important;
@@ -445,7 +494,7 @@ def main():
         box-sizing:border-box;
         width:min(100%, 720px) !important;
         padding:.55rem 1rem;
-        background:var(--st-background-color, Canvas);
+        background:var(--flag-white);
         box-shadow:0 -3px 14px rgba(0,0,0,.14);
         border-radius:16px;
     }
@@ -480,6 +529,7 @@ def main():
         st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 72px;min-height:114px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
     for i in range(3):
         st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:center 5px;background-size:auto 25px;min-height:71.5px!important;padding:30px 2px 4px!important;justify-content:center!important}} .st-key-region{i} button p{{font-size:.8rem!important;white-space:nowrap;}}</style>''',unsafe_allow_html=True)
+    st.markdown('<div class="flag-stripe" aria-hidden="true"></div>', unsafe_allow_html=True)
     language=st.radio('Language / ภาษา / 언어',['ไทย','한국어'],horizontal=True,label_visibility='collapsed',key='language')
     ko=language=='한국어'
     def t(k,h):return h if ko else k
@@ -489,8 +539,6 @@ def main():
     def rl(r):return r if ko else REGION_TH[r]
     def kl(k):return k if ko else KIND_TH.get(k,k)
     def audio(items,height=84,*,compact=False):components.html(speech_html(items,ko,compact=compact),height=height,scrolling=False)
-    st.title(t('ราคาผลไม้ภาคเหนือ','태국 북부 과일 시세'))
-    st.caption(t('ราคาล่าสุดที่มีข้อมูล · บาท/กก.','확보된 최신 시세 · 바트/kg'))
     if 'page_v2' not in st.session_state:st.session_state.page_v2='home'
     if st.session_state.get('fruit_v2') not in FRUITS:
         st.session_state.update(fruit_v2=None,region_v2=None)
@@ -533,7 +581,13 @@ def main():
             st.rerun(scope='app')
     if is_home:
         heartbeat()
-        st.caption(t('เวลาตรวจสอบล่าสุด (ไทย)','마지막 자동 조회 시각 (태국)')+' · '+datetime.fromisoformat(checked_at).strftime('%Y-%m-%d %H:%M'))
+    title = t('ราคาผลไม้ภาคเหนือ', '태국 북부 과일 시세')
+    summary = t('บาท/กก.', '바트/kg')
+    if checked_at:
+        local_time = datetime.fromisoformat(checked_at).strftime('%m-%d %H:%M')
+        summary += f' · {t("ตรวจสอบ", "최근 조회")} {local_time} {t("(ไทย)", "(태국)")}'
+    st.markdown(f'<h1 class="app-title">{html.escape(title)}</h1>'
+                f'<div class="app-summary">{html.escape(summary)}</div>', unsafe_allow_html=True)
     def go_back():
         if st.session_state.page_v2 == 'search':
             st.session_state.page_v2 = 'home'
@@ -548,7 +602,7 @@ def main():
             st.markdown('<div class="st-key-home_footer_space" aria-hidden="true"></div>', unsafe_allow_html=True)
         with st.container(key='page_actions'):
             if at_home:
-                st.button(t('🔎 ค้นหาราคา','🔎 시세 검색'), key='home_search',
+                st.button(t('ค้นหาราคา','시세 검색'), key='home_search',
                           on_click=search_page, use_container_width=True)
             refresh, back, home = st.columns(3)
             refresh.button('↻', help=t('อัปเดตราคา', '새로고침'), key='page_refresh',
@@ -561,26 +615,30 @@ def main():
     if st.session_state.page_v2=='home':
         fruit=st.session_state.fruit_v2;region=st.session_state.region_v2
         if fruit is None:
-            st.subheader(t('1 · เลือกผลไม้','1 · 과일 선택'))
-            with st.container(key='home_choices'):
-                fruit_column, listen_column = st.columns((4, 1))
-                with fruit_column, st.container(key='fruit_grid'):
-                    fruits = list(FRUITS)
-                    for start in range(0, len(fruits), 2):
-                        columns = st.columns(2)
-                        for i, (column, name) in enumerate(zip(columns, fruits[start:start + 2]), start):
-                            with column, st.container(key=f'fruit{i}'):
-                                st.button(fl(name), key=f'pickfruit{i}', use_container_width=True,
-                                          on_click=st.session_state.update,
-                                          kwargs={'fruit_v2': name, 'region_v2': None})
-                with listen_column, st.container(key='home_listen'):
+            with st.container(key='home_heading'):
+                heading, listen = st.columns((3, 1))
+                with heading:
+                    label = t('เลือกผลไม้', '과일 선택')
+                    st.markdown(f'<h2 class="fruit-choice-title">{html.escape(label)}</h2>',
+                                unsafe_allow_html=True)
+                with listen:
+                    guide = t('ฟังวิธีใช้', '사용법 듣기')
                     instructions = [{
-                        'label': '🔊\n' + t('ฟังวิธีใช้', '사용법 듣기'),
-                        'aria': t('ฟังวิธีใช้', '사용법 듣기'),
+                        'label': '🔊 ' + guide,
+                        'aria': guide,
                         'text': 'เลือกภาพผลไม้ที่ต้องการ แล้วเลือกพื้นที่ จากนั้นกดปุ่มลำโพงเพื่อฟังราคา',
                     }]
-                    components.html(speech_html(instructions, ko, vertical=True), height=236,
+                    components.html(speech_html(instructions, ko, guide=True), height=72,
                                     scrolling=False)
+            with st.container(key='fruit_grid'):
+                fruits = list(FRUITS)
+                for start in range(0, len(fruits), 2):
+                    columns = st.columns(2)
+                    for i, (column, name) in enumerate(zip(columns, fruits[start:start + 2]), start):
+                        with column, st.container(key=f'fruit{i}'):
+                            st.button(fl(name), key=f'pickfruit{i}', use_container_width=True,
+                                      on_click=st.session_state.update,
+                                      kwargs={'fruit_v2': name, 'region_v2': None})
         elif region is None:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><h2>{html.escape(fl(fruit))}</h2></div>',unsafe_allow_html=True)
             st.subheader(t('2 · เลือกพื้นที่','2 · 지역 선택'))
