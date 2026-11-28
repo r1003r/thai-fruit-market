@@ -371,20 +371,31 @@ def main():
         white-space:nowrap;
     }
     .block-container {
-        padding-bottom:calc(7rem + env(safe-area-inset-bottom, 0px));
+        padding-bottom:calc(9rem + env(safe-area-inset-bottom, 0px));
+    }
+    .st-key-home_footer_space {
+        height:4rem;
+    }
+    .st-key-region_choices div[data-testid="stHorizontalBlock"] {
+        flex-wrap:nowrap !important;
+        gap:.35rem;
+    }
+    .st-key-region_choices div[data-testid="stHorizontalBlock"] > div {
+        min-width:0 !important;
+        flex:1 1 0 !important;
     }
     .st-key-page_actions {
         position:fixed !important;
         z-index:990;
-        bottom:0;
+        bottom:calc(2.75rem + env(safe-area-inset-bottom, 0px));
         left:50%;
         transform:translateX(-50%);
         box-sizing:border-box;
         width:min(100%, 720px) !important;
-        padding:.55rem 1rem calc(.55rem + env(safe-area-inset-bottom, 0px));
+        padding:.55rem 1rem;
         background:var(--st-background-color, Canvas);
         box-shadow:0 -3px 14px rgba(0,0,0,.14);
-        border-radius:16px 16px 0 0;
+        border-radius:16px;
     }
     .st-key-page_actions button {
         min-height:64px !important;
@@ -393,6 +404,12 @@ def main():
     .st-key-page_actions button p {
         font-size:2rem !important;
         line-height:1.2;
+    }
+    .st-key-page_actions .st-key-home_search button {
+        min-height:44px !important;
+    }
+    .st-key-page_actions .st-key-home_search button p {
+        font-size:1rem !important;
     }
     @media (max-width:480px) {
         .st-key-price_comparison div[data-testid="stHorizontalBlock"],
@@ -410,7 +427,7 @@ def main():
     for i,fruit in enumerate(FRUITS):
         st.markdown(f'''<style>.st-key-fruit{i} button{{background-image:url('{data_uri(fruit_svg(fruit))}');background-repeat:no-repeat;background-position:center 9px;background-size:auto 92px;min-height:137px!important;align-items:flex-end!important;padding-bottom:10px!important;}} .st-key-fruit{i} button p{{font-size:1.13rem!important;}}</style>''',unsafe_allow_html=True)
     for i in range(3):
-        st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:18px center;background-size:105px auto;min-height:92px!important;padding-left:130px!important;justify-content:flex-start!important}} .st-key-region{i} button p{{font-size:1.2rem!important;}}</style>''',unsafe_allow_html=True)
+        st.markdown(f'''<style>.st-key-region{i} button{{background-image:url('{data_uri(region_svg(i))}');background-repeat:no-repeat;background-position:center 5px;background-size:auto 25px;min-height:55px!important;padding:30px 2px 4px!important;justify-content:center!important}} .st-key-region{i} button p{{font-size:.8rem!important;white-space:nowrap;}}</style>''',unsafe_allow_html=True)
     language=st.radio('Language / ภาษา / 언어',['ไทย','한국어'],horizontal=True,label_visibility='collapsed',key='language')
     ko=language=='한국어'
     def t(k,h):return h if ko else k
@@ -426,8 +443,6 @@ def main():
     if 'region_v2' not in st.session_state:st.session_state.region_v2=None
     def home_reset():st.session_state.update(page_v2='home',fruit_v2=None,region_v2=None)
     def search_page():st.session_state.page_v2='search'
-    st.button(t('🔎 ค้นหาราคา','🔎 시세 검색'), on_click=search_page,
-              use_container_width=True, disabled=st.session_state.page_v2=='search')
     @st.cache_data(ttl=REFRESH_INTERVAL,show_spinner=False)
     def collect():
         tasks = [
@@ -469,7 +484,12 @@ def main():
 
     def page_actions():
         at_home = st.session_state.page_v2 == 'home' and st.session_state.fruit_v2 is None
+        if at_home:
+            st.markdown('<div class="st-key-home_footer_space" aria-hidden="true"></div>', unsafe_allow_html=True)
         with st.container(key='page_actions'):
+            if at_home:
+                st.button(t('🔎 ค้นหาราคา','🔎 시세 검색'), key='home_search',
+                          on_click=search_page, use_container_width=True)
             refresh, back, home = st.columns(3)
             refresh.button('↻', help=t('อัปเดตราคา', '새로고침'), key='page_refresh',
                            on_click=collect.clear, use_container_width=True)
@@ -492,11 +512,16 @@ def main():
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><h2>{html.escape(fl(fruit))}</h2></div>',unsafe_allow_html=True)
             st.subheader(t('2 · เลือกพื้นที่','2 · 지역 선택'))
             audio([{'label':f'🔊 {i+1}','text':REGION_TH[r]} for i,r in enumerate(REGIONS)])
-            for i,r in enumerate(REGIONS):
-                with st.container(key=f'region{i}'):
-                    st.button(f'{i+1} · {rl(r)}',key=f'pickregion{i}',use_container_width=True,on_click=lambda r=r:st.session_state.update(region_v2=r))
-                    available=home_latest(records,r,fruit)
-                    if available:st.caption(t('ราคาล่าสุดที่มีข้อมูล','확보된 최신 자료')+' · '+available[0]['date'])
+            with st.container(key='region_choices'):
+                columns = st.columns(len(REGIONS))
+                for i, (column, region_name) in enumerate(zip(columns, REGIONS)):
+                    with column, st.container(key=f'region{i}'):
+                        st.button(f'{i+1} · {rl(region_name)}', key=f'pickregion{i}',
+                                  use_container_width=True, on_click=st.session_state.update,
+                                  kwargs={'region_v2': region_name})
+                        available = home_latest(records, region_name, fruit)
+                        if available:
+                            st.caption(t('ราคาล่าสุดที่มีข้อมูล','확보된 최신 자료') + ' · ' + available[0]['date'])
         else:
             st.markdown(f'<div class="fruithead"><img alt="" src="{data_uri(fruit_svg(fruit))}"><div><h2>{html.escape(fl(fruit))}</h2><b>📍 {html.escape(rl(region))}</b></div></div>',unsafe_allow_html=True)
             rows=home_latest(records,region,fruit)
