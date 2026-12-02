@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
+from urllib.parse import urlencode
 import json, re, sqlite3, base64, html, time
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -11,6 +12,8 @@ FRUITS = {'망고':'มะม่วง','오렌지·감귤':'ส้ม','람야�
 REGIONS = ['치앙마이','치앙다오','치앙라이']
 NABC_CM = 'https://nabc.go.th/province/เชียงใหม่'
 NABC_CR = 'https://nabc.go.th/province/เชียงราย'
+FARM_PLUS = 'https://farmgateprice.nabc.go.th'
+FARM_PROVINCES = {'치앙마이': 'เชียงใหม่', '치앙라이': 'เชียงราย'}
 MARKET = 'https://www.taladlanmuang.com/product/'
 MANGO_NEWS = 'https://radiochiangmai.prd.go.th/th/content/article/detail/id/57/iid/502730'
 OLD_MARKET = 'https://www.taladlanmuang.com/index.php/'
@@ -216,9 +219,61 @@ def fetch_source(url, params=None):
     return response
 
 
+def farm_plus_data(endpoint, params=None):
+    payload = fetch_source(f'{FARM_PLUS}/api/v1/public/{endpoint}', params).json()
+    if not isinstance(payload, dict) or payload.get('success') is not True:
+        raise ValueError('Unexpected Farm Plus response')
+    return payload['data']
+
+
+def farm_plus_week():
+    weeks = farm_plus_data('weeks')
+    dates = [source_date(str(entry.get('date_end', ''))[:10]) for entry in weeks]
+    return max((dated for dated in dates if dated), default=None)
+
+
 def fetch_province(item):
-    region, url = item
-    return parse_province(fetch_source(url).text, region, url)
+    region, week = item
+    if not week:
+        return []
+    province = FARM_PROVINCES[region]
+    result = []
+    page = 1
+    while True:
+        payload = farm_plus_data('price-by-product-province', {
+            'province': province, 'week': week, 'page': page, 'page_size': 250,
+        })
+        for entry in payload['data']:
+            name = entry.get('product_fullname', '')
+            if not isinstance(name, str):
+                continue
+            fruit = identify(name)
+            dated = source_date(str(entry.get('create_at', ''))[:10])
+            amount = positive_price(entry.get('avg_price'))
+            if (fruit not in FRUITS or dated != week or not amount
+                    or entry.get('province_name') != province or not is_per_kg(entry.get('unit_name'))):
+                continue
+            grade_match = re.search(r'\s+(?:เกรด\s+([A-Z]+)|(คละ|รอง|เล็ก|ใหญ่))$', name)
+            variety, grade = name, '미표기'
+            if grade_match:
+                variety = name[:grade_match.start()]
+                grade = grade_match[1] or grade_match[2]
+                if grade == 'คละ':
+                    grade = '혼합'
+            link = f'{FARM_PLUS}/map?' + urlencode({'product': name})
+            result.append(row(week, region, '주 단위 집계', fruit, variety, grade,
+                              '산지 주간 참고가', amount, amount, 'NABC/OAE', link))
+        if page >= int(payload['pagination']['total_pages']):
+            return result
+        page += 1
+
+
+def province_tasks(regions):
+    try:
+        week = farm_plus_week()
+    except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError):
+        return [], [('Farm Plus', '조회 불가')]
+    return [(f'Farm Plus · {region}', fetch_province, (region, week)) for region in regions], []
 
 
 def fetch_moc(item):
@@ -263,7 +318,7 @@ def collect_source(task):
     try:
         data = fetch(item)
         return data, (label, len(data))
-    except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+    except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError) as exc:
         return [], (label, type(exc).__name__)
 
 
@@ -646,10 +701,7 @@ def main():
         st.session_state.update(page_v2='search', search_view='feed')
     @st.cache_data(ttl=REFRESH_INTERVAL,show_spinner=False)
     def collect():
-        tasks = [
-            (f'NABC · {region}', fetch_province, (region, url))
-            for region, url in [('치앙마이', NABC_CM), ('치앙라이', NABC_CR)]
-        ]
+        tasks, source_status = province_tasks(FARM_PROVINCES)
         tasks += [(f'{market} · {fruit}', fetch_fruit, (fruit, slug, market_slug))
                   for market_slug, (_, market, _) in CHECK_MARKETS.items()
                   for fruit, (slug, _) in MAJOR_FRUITS.items()]
@@ -657,7 +709,7 @@ def main():
                   for fruit, (_, keyword) in MAJOR_FRUITS.items()]
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(collect_source, tasks))
-        return [r for data, _ in results for r in data], [status for _, status in results], datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()
+        return [r for data, _ in results for r in data], source_status + [status for _, status in results], datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()
     is_home = st.session_state.page_v2 == 'home'
     if is_home:
         live, status, checked_at = collect()
@@ -765,10 +817,13 @@ def main():
                     st.info(t('ยังไม่มีข้อมูลราคา', '가격 미확보'))
                 for r in category_rows:
                     with st.container(border=True):
-                        st.caption(t('วันที่อ้างอิงราคา', '가격 기준일'))
+                        weekly = r['source'] == 'NABC/OAE' and '주간' in r['kind']
+                        st.caption(t('วันสิ้นสุดสัปดาห์ราคา', '시세 기준 주차 종료일') if weekly
+                                   else t('วันที่อ้างอิงราคา', '가격 기준일'))
                         st.markdown(f'<div class="price-date">{html.escape(r["date"])}</div>', unsafe_allow_html=True)
                         age=(today_th()-date.fromisoformat(r['date'])).days
-                        if age==0: st.success('🟢 '+t('วันนี้','당일'))
+                        if weekly: st.caption(t('ราคาเฉลี่ยรายสัปดาห์ระดับจังหวัด', '주 단위 주간 산지가'))
+                        elif age==0: st.success('🟢 '+t('วันนี้','당일'))
                         elif age==1:st.warning('🟠 '+t('เมื่อวาน','전일'))
                         else:st.warning('🕒 '+t('ราคาล่าสุดที่มีข้อมูล ไม่ใช่ราคาวันนี้','과거 자료 · 오늘 가격 아님'))
                         st.caption((r['market'] if ko else MARKET_TH.get(r['market'],r['market']))+' · '+kl(r['kind'])+' · '+r['source'])
@@ -820,18 +875,19 @@ def main():
     else:
         search_fruits = MAJOR_FRUITS | EXTRA_FRUITS
 
-        province_sources = {'nabc_cm': ('치앙마이', NABC_CM), 'nabc_cr': ('치앙라이', NABC_CR)}
-        government_sources = {**{key: ('NABC/OAE', region) for key, (region, _) in province_sources.items()},
+        province_sources = {'nabc_cm': '치앙마이', 'nabc_cr': '치앙라이'}
+        government_sources = {**{key: ('NABC/OAE', region) for key, region in province_sources.items()},
                               'dit': ('MOC/DIT', BANGKOK)}
 
         @st.cache_data(ttl=REFRESH_INTERVAL, show_spinner=False)
         def lookup(market_ids, selections, include_all_vegetables):
-            tasks = []
+            selected_regions = [province_sources[key] for key in market_ids if key in province_sources]
+            tasks, source_status = province_tasks(selected_regions) if selected_regions and any(
+                name in MAJOR_FRUITS for name in selections
+            ) else ([], [])
             for market_id in market_ids:
                 selected_major = [name for name in selections if name in MAJOR_FRUITS]
                 if market_id in province_sources:
-                    if selected_major:
-                        tasks.append(('NABC', fetch_province, province_sources[market_id]))
                     continue
                 if market_id == 'dit':
                     for name in selected_major:
@@ -845,7 +901,7 @@ def main():
                 if include_all_vegetables or any(name not in search_fruits for name in selections):
                     tasks.append((market_name, fetch_vegetables, market_id))
             with ThreadPoolExecutor(max_workers=8) as pool:
-                return list(pool.map(collect_source, tasks))
+                return [([], status) for status in source_status] + list(pool.map(collect_source, tasks))
 
         def refresh_search(market_ids, selections, *, include_all_vegetables=False):
             with st.spinner(t('กำลังดึงราคา', '시세 불러오는 중')):
@@ -951,7 +1007,7 @@ def main():
                 st.write(f'{label} · {result} ' + t('รายการ', '건'))
             else:
                 st.write(f'{label} · ' + t('ดึงข้อมูลไม่ได้', '조회 불가'))
-        st.markdown(f'- [ตลาดล้านเมือง]({MARKET})\n- [NABC เชียงใหม่]({NABC_CM})\n- [NABC เชียงราย]({NABC_CR})\n- [ราคาหน้าสวน](https://farmgateprice.nabc.go.th/prices)\n- [API](https://agriapi.nabc.go.th/home/price)')
+        st.markdown(f'- [ตลาดล้านเมือง]({MARKET})\n- [Farm Plus · แผนที่ราคารายจังหวัด]({FARM_PLUS}/map)\n- [ราคาหน้าสวน](https://farmgateprice.nabc.go.th/prices)\n- [API](https://agriapi.nabc.go.th/home/price)')
         st.caption(t('ประวัติอาจหายเมื่อเซิร์ฟเวอร์รีเซ็ต เสียงภาษาไทยขึ้นอยู่กับอุปกรณ์และเบราว์เซอร์','서버 초기화 시 기록이 사라질 수 있음. 태국어 음성은 기기·브라우저 지원에 의존.'))
 
 if __name__=='__main__': main()
