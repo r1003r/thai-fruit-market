@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from bs4 import BeautifulSoup
 
-FRUITS = {'망고':'มะม่วง','오렌지·감귤':'ส้ม','람야이(용안)':'ลำไย','파파야':'มะละกอ'}
+FRUITS = {'망고':'มะม่วง','오렌지·감귤':'ส้ม','람야이(용안)':'ลำไย','파파야':'มะละกอ','리치':'ลิ้นจี่','아보카도':'อะโวคาโด'}
 REGIONS = ['치앙마이','치앙다오','치앙라이']
 NABC_CM = 'https://nabc.go.th/province/เชียงใหม่'
 NABC_CR = 'https://nabc.go.th/province/เชียงราย'
@@ -40,8 +40,10 @@ def today_th(): return datetime.now(ZoneInfo('Asia/Bangkok')).date()
 
 def identify(name):
     if any(term in name for term in ('แช่แข็ง', 'อบแห้ง', 'น้ำผลไม้', 'กวน', 'กระป๋อง')): return None
+    if 'ลิ้นจี่' in name: return '리치'
+    if 'อะโวคาโด' in name or 'อโวคาโด' in name: return '아보카도'
     for item, (_, thai_name) in EXTRA_FRUITS.items():
-        if thai_name in name or (item == '아보카도' and 'อะโวคาโด' in name):
+        if thai_name in name:
             return item
     if 'มะม่วง' in name: return '망고'
     if 'ลำไย' in name: return '람야이(용안)'
@@ -94,7 +96,7 @@ VEGETABLES = {
 }
 EXTRA_FRUITS = {
     '수박': ('watermelon', 'แตงโม'), '두리안': ('durian', 'ทุเรียน'),
-    '파인애플': ('pineapple', 'สับปะรด'), '아보카도': ('avocado', 'อโวคาโด'),
+    '파인애플': ('pineapple', 'สับปะรด'),
     '포멜로': ('pomelo', 'ส้มโอ'), '칸탈루프': ('cantaloupe', 'แคนตาลูป'),
 }
 
@@ -109,6 +111,8 @@ MAJOR_FRUITS = {
     '람야이(용안)': ('longan', 'ลำไย'),
     '오렌지·감귤': ('orange', 'ส้ม'),
     '파파야': ('papaya', 'มะละกอ'),
+    '리치': (None, 'ลิ้นจี่'),
+    '아보카도': ('avocado', 'อะโวคาโด'),
 }
 MOC_API = 'https://dataapi.moc.go.th/'
 MOC_DOC = 'https://data.moc.go.th/OpenData/GISProductPrice'
@@ -375,6 +379,8 @@ MARKET_TH={'DIT 방콕 조사':'สำรวจราคา DIT กรุงเ�
 VAR_TH={'남독마이 시통':'น้ำดอกไม้สีทอง','고품질 망고':'มะม่วงคุณภาพสูง','แก้วขมิ้นดิบ (생망고)':'แก้วขมิ้นดิบ','ส้มเขียวหวาน (감귤)':'ส้มเขียวหวาน'}
 GRADE_TH={'미표기':'ไม่ระบุ','혼합':'คละ'}
 ICONS={
+'리치': '<path d="M72 48Q80 17 117 20Q111 45 72 48" fill="#538b48"/><circle cx="54" cy="70" r="33" fill="#d95463" stroke="#9e3045" stroke-width="3"/><circle cx="97" cy="86" r="33" fill="#d95463" stroke="#9e3045" stroke-width="3"/><circle cx="97" cy="86" r="23" fill="#fff4e8"/><ellipse cx="98" cy="87" rx="11" ry="15" fill="#784034"/><path d="M35 66l4-5m8-9 5-2m-8 28 5-3m10-10 5-2m-5 19 4-3" stroke="#f19198" stroke-width="4" stroke-linecap="round"/>',
+'아보카도': '<path d="M75 11C92 11 97 36 106 53C117 74 126 87 117 105C103 132 47 132 33 105C24 87 33 74 44 53C53 36 58 11 75 11Z" fill="#91b653" stroke="#42633b" stroke-width="6"/><path d="M75 25C85 25 90 48 99 64C111 85 112 100 99 110C86 121 64 121 51 110C38 100 39 85 51 64C60 48 65 25 75 25Z" fill="#f1e39a"/><circle cx="75" cy="89" r="23" fill="#a76a46" stroke="#74482f" stroke-width="3"/>',
 '망고': '<path d="M86 21Q96 5 116 13Q110 31 91 30" fill="#438c43"/><path d="M79 23Q112 11 123 44Q137 84 94 113Q59 130 28 100Q10 82 26 55Q42 28 79 23Z" fill="#ffc54d" stroke="#b77b24" stroke-width="3"/><path d="M28 66Q38 35 80 29Q100 25 112 36Q82 33 54 72Q39 97 36 104Q22 94 28 66" fill="#ff9b38"/><path d="M56 42Q42 50 38 66" fill="none" stroke="#fff0a0" stroke-width="6" stroke-linecap="round"/>',
 '람야이(용안)': '<path d="M77 32L55 8M76 31L113 10M76 31L37 48M76 31L91 90" stroke="#705537" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M66 20Q35 1 19 18Q40 40 66 20M84 19Q110 0 133 17Q110 39 84 19" fill="#4a9347"/>'+''.join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#c99553" stroke="#93612d" stroke-width="2"/><circle cx="{x-5}" cy="{y-7}" r="3" fill="#e8c185"/>' for x,y,r in [(43,48,22),(82,45,24),(112,67,22),(57,83,25),(91,100,22)])+'<circle cx="29" cy="100" r="24" fill="#bc8a49" stroke="#93612d" stroke-width="2"/><circle cx="29" cy="100" r="19" fill="#fff1cc"/><circle cx="29" cy="100" r="10" fill="#38271c"/><circle cx="26" cy="96" r="3" fill="#fff"/>',
 '오렌지·감귤':'<path d="M77 31Q83 10 114 13Q110 36 77 31" fill="#3c934b"/><path d="M75 32L70 15" stroke="#75532b" stroke-width="5"/><circle cx="65" cy="73" r="49" fill="#f59423" stroke="#cf681b" stroke-width="3"/><path d="M34 53Q42 37 57 35" fill="none" stroke="#ffd17b" stroke-width="7" stroke-linecap="round"/><circle cx="107" cy="96" r="30" fill="#ffad36" stroke="#df781f" stroke-width="3"/><circle cx="107" cy="96" r="24" fill="#ffda85"/>'+''.join(f'<path d="M107 96L{x} {y}" stroke="#fff0bf" stroke-width="3"/>' for x,y in [(107,73),(127,85),(127,107),(107,119),(87,107),(87,85)]),
@@ -704,7 +710,7 @@ def main():
         tasks, source_status = province_tasks(FARM_PROVINCES)
         tasks += [(f'{market} · {fruit}', fetch_fruit, (fruit, slug, market_slug))
                   for market_slug, (_, market, _) in CHECK_MARKETS.items()
-                  for fruit, (slug, _) in MAJOR_FRUITS.items()]
+                  for fruit, (slug, _) in MAJOR_FRUITS.items() if slug]
         tasks += [(f'MOC/DIT · {fruit}', fetch_moc, (fruit, keyword))
                   for fruit, (_, keyword) in MAJOR_FRUITS.items()]
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -897,7 +903,8 @@ def main():
                 for fruit_name in selections:
                     if fruit_name in search_fruits:
                         slug, _ = search_fruits[fruit_name]
-                        tasks.append((market_name, fetch_fruit, (fruit_name, slug, market_id)))
+                        if slug:
+                            tasks.append((market_name, fetch_fruit, (fruit_name, slug, market_id)))
                 if include_all_vegetables or any(name not in search_fruits for name in selections):
                     tasks.append((market_name, fetch_vegetables, market_id))
             with ThreadPoolExecutor(max_workers=8) as pool:
